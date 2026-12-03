@@ -8,6 +8,7 @@
  * Reads OPENBAO_ADMIN_TOKEN, or prompts for it without echoing, so it never lands in shell history.
  * The admin token is used for this run only and is never stored.
  */
+import '../../src/env';
 import path from 'node:path';
 import readline from 'node:readline';
 import { Writable } from 'node:stream';
@@ -193,10 +194,11 @@ const run = async (): Promise<void> => {
 		step('skipped app token (pass --issue-app-token to mint one)');
 	}
 
-	console.log('\nPin this platform public key for verifiers (it must live outside MongoDB):');
-	console.log(`  keyId:      ${PLATFORM_KEY}`);
-	console.log(`  keyVersion: ${latest}`);
-	console.log(`  publicKey:  ${publicKey}`);
+	if (!publicKey) fail(`OpenBao did not return the public key for ${PLATFORM_KEY} version ${latest}.`);
+	const pinnedKeysJson = JSON.stringify([{ keyId: PLATFORM_KEY, keyVersion: latest, publicKey }]);
+	console.log('\nPin this platform public key for verifiers (keep it outside MongoDB):');
+	console.log('Add this exact line to your backend .env (append older pins to the array during key rotation):');
+	console.log(`\nVAULT_PLATFORM_PINNED_KEYS_JSON='${pinnedKeysJson}'\n`);
 	console.log('\nDone.');
 };
 

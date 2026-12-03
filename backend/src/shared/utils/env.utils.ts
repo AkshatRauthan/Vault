@@ -70,3 +70,8 @@ export const getRequired = (key: string, fallback?: string): string => {
     }
     return value;
 };
+/** Reads an optional environment variable without inventing a default. */
+export const getOptionalEnv = (key: string): string | undefined => {
+    const value = process.env[key];
+    return value?.trim() ? value : undefined;
+};

@@ -1,145 +1,200 @@
-# Auth
+# Auth module
 
-Prefix: `/auth`. See the [overview](./Vault.api.md) for cookies, CSRF and errors.
+**Prefix:** `/api/v1/auth`  
+**Purpose:** account registration, login/logout, password operations and session lifecycle management.
 
-`PublicUser`:
+Session cookies, CSRF behavior, step-up authentication and common error responses are described in the [API overview](./Vault.api.md#authentication-and-session-model).
 
-```json
-{
-    "userId": "string (uuidv7)",
-    "email": "test.user@example.com",
-    "tag": "test_user",
-    "name": "Test User",
-    "isVerified": false,
-    "createdAt": "2026-10-11T12:00:00.000Z"
-}
-```
+## `PublicUser` response shape
 
-## Summary
-
-| Method | Path                    | Auth    | Description                                   |
-| ------ | ----------------------- | ------- | --------------------------------------------- |
-| POST   | `/auth/register`        | none    | Create the account and log in (short session) |
-| POST   | `/auth/login`           | none    | Log in with tag or email                      |
-| POST   | `/auth/logout`          | none    | Destroy the current session (idempotent)      |
-| POST   | `/auth/logout-all`      | session | Destroy all sessions of the user              |
-| POST   | `/auth/reauth`          | session | Step-up: confirm the password                 |
-| POST   | `/auth/change-password` | session | Change the password                           |
-| GET    | `/auth/me`              | session | Current user and a fresh CSRF token           |
-| GET    | `/auth/sessions`        | session | List the user's active sessions               |
-| DELETE | `/auth/sessions/:ref`   | session | Revoke one session                            |
-
-"session" means the session cookie, plus `X-CSRF-Token` on non-GET requests.
-
-## POST /auth/register
-
-Always creates a **short** (1 day) session. The session cookie is set on the response.
+Passwords and password hashes are never returned.
 
 ```json
 {
-    "name": "Test User",
-    "tag": "test_user",
-    "email": "test.user@example.com",
-    "password": "Test@1234"
+  "userId": "0192f5b0-7c21-7abc-8def-0123456789ab",
+  "email": "test.user@example.com",
+  "tag": "test_user",
+  "name": "Test User",
+  "isVerified": false,
+  "createdAt": "2026-12-04T00:00:00.000Z"
 }
 ```
 
-| Field      | Rules                                                                                                           |
-| ---------- | --------------------------------------------------------------------------------------------------------------- |
-| `name`     | Required, 1-100 characters, trimmed                                                                             |
-| `tag`      | 3-20 characters, `a-z 0-9 _`, starts with a letter, lowercased, not reserved. Immutable. Also usable to log in. |
-| `email`    | Valid email, max 254, lowercased                                                                                |
-| `password` | 8-128 characters with at least one letter, one number and one special character. Case is not enforced.          |
+## Endpoint summary
 
-**201**
+| Method | Path | Access | Success |
+|---|---|---|---|
+| `POST` | `/register` | Public; CSRF if a valid cookie is present | `201` |
+| `POST` | `/login` | Public; CSRF if a valid cookie is present | `200` |
+| `POST` | `/logout` | Idempotent; CSRF if a valid cookie is present | `204` |
+| `POST` | `/logout-all` | Session + CSRF | `204` |
+| `POST` | `/reauth` | Session + CSRF | `200` |
+| `POST` | `/change-password` | Session + CSRF | `200` |
+| `GET` | `/me` | Session | `200` |
+| `GET` | `/sessions` | Session | `200` |
+| `DELETE` | `/sessions/:ref` | Session + CSRF | `204` |
 
-```json
-{ "user": { "...": "PublicUser" }, "csrfToken": "string" }
-```
+## `POST /register`
 
-Errors: 400 validation, 409 `Email already registered` or `Tag already taken`.
+Creates the account and immediately logs the user in with a **short session**. Registration does not accept `remember`.
 
-## POST /auth/login
+Request:
 
 ```json
 {
-    "identifier": "test_user",
-    "password": "Test@1234",
-    "remember": false
+  "name": "Test User",
+  "tag": "test_user",
+  "email": "test.user@example.com",
+  "password": "Test@1234"
 }
 ```
 
-- `identifier` is an email if it contains `@`, otherwise a tag.
-- `remember` is optional (default `false`): `false` gives a 1 day session, `true` gives 28 days.
-- If a session cookie is already present, that old session is destroyed.
+| Field | Validation and normalization |
+|---|---|
+| `name` | Required, trimmed, 1–100 characters |
+| `tag` | Required, trimmed/lowercased; 3–20 characters; lowercase letters, digits and `_`; must start with a letter; reserved values rejected |
+| `email` | Required, trimmed/lowercased valid email; max 254 characters |
+| `password` | 8–128 characters; at least one letter, one digit and one special character; not trimmed; case-sensitive |
 
-**200** `{ "user": PublicUser, "csrfToken": "string" }`, session cookie set.
-Errors: 400 validation, 401 `Invalid credentials`.
+`201 Created`:
 
-## POST /auth/logout
+```json
+{
+  "user": { "userId": "0192f5b0-7c21-7abc-8def-0123456789ab", "email": "test.user@example.com", "tag": "test_user", "name": "Test User", "isVerified": false, "createdAt": "2026-12-04T00:00:00.000Z" },
+  "csrfToken": "<base64url-token>"
+}
+```
 
-No body. Always **204**, with or without a session; the cookie is cleared.
+The response also sets the session cookie. Errors: `400` validation, `409 Email already registered`, `409 Tag already taken`, `429` authentication rate limit.
 
-## POST /auth/logout-all
+## `POST /login`
 
-No body. Destroys every session of the user, including the current one. **204**, cookie cleared.
+Request:
 
-## POST /auth/reauth
+```json
+{
+  "identifier": "test_user",
+  "password": "Test@1234",
+  "remember": false
+}
+```
+
+- `identifier` is treated as an email when it contains `@`; otherwise it is treated as a tag.
+- `remember` is optional and defaults to `false`.
+- `remember: false` creates a short session; `remember: true` creates a long session.
+- If a valid previous session cookie is sent, that previous session is destroyed before the new session is created.
+
+`200 OK` returns `{ "user": PublicUser, "csrfToken": "..." }` and sets a new session cookie. Errors: `400` validation, `401 Invalid credentials` (same message for unknown user and wrong password), `429` authentication rate limit.
+
+## `POST /logout`
+
+No body. Idempotent: it succeeds even if no valid session exists. Destroys the current session when present, clears the session cookie and returns `204 No Content`.
+
+If a valid session cookie is present, the CSRF token is still required because this is a state-changing request.
+
+## `POST /logout-all`
+
+Requires a session and CSRF token. Destroys every session belonging to the current user, including the current session; clears the cookie and returns `204 No Content`.
+
+## `POST /reauth`
+
+Confirms the current password and satisfies step-up authentication.
+
+Request:
 
 ```json
 { "password": "Test@1234" }
 ```
 
-Rotates the session ID (same expiry), refreshes `authenticatedAt`, clears the suspicious flag and adopts the current IP and user agent.
+On success, the API rotates the session ID, refreshes the `authenticatedAt` timestamp, clears the suspicious flag, adopts the current client context and returns `200`:
 
-**200** `{ "csrfToken": "string" }` and a new session cookie.
-Errors: 401 `Incorrect password`, 401 `Authentication required`.
+```json
+{ "csrfToken": "<new-base64url-token>" }
+```
 
-## POST /auth/change-password
+The response sets the new cookie. The absolute session expiry does **not** restart. Use the new CSRF token for subsequent unsafe requests. Errors: `400` validation, `401 Incorrect password`, `401 Authentication required`, `429` authentication rate limit.
+
+## `POST /change-password`
+
+Requires a session and CSRF token.
+
+Request:
 
 ```json
 {
-    "currentPassword": "Test@1234",
-    "newPassword": "Vault@5678"
+  "currentPassword": "Test@1234",
+  "newPassword": "Vault@5678"
 }
 ```
 
-`newPassword` follows the same rules as register and must differ from `currentPassword`. All other sessions are destroyed and the current one is rotated.
+`newPassword` follows registration password rules and must differ from `currentPassword`. On success, all other sessions are destroyed and the current session ID is rotated. Returns `200` with `{ "csrfToken": "<new-token>" }` and sets the new cookie. Errors: `400` validation, `401 Incorrect password`, `401 Authentication required`, `429` authentication rate limit.
 
-**200** `{ "csrfToken": "string" }` and a new session cookie.
-Errors: 400 validation, 401 `Incorrect password`.
+## `GET /me`
 
-## GET /auth/me
+Returns the signed-in user and a current CSRF token. Useful during app bootstrap/page reload.
 
-**200** `{ "user": PublicUser, "csrfToken": "string" }`
+`200 OK`:
 
-Use it on page load: it gives the frontend both the user and a CSRF token. Error: 401 `Authentication required`.
+```json
+{ "user": { "userId": "0192f5b0-7c21-7abc-8def-0123456789ab", "email": "test.user@example.com", "tag": "test_user", "name": "Test User", "isVerified": false, "createdAt": "2026-12-04T00:00:00.000Z" }, "csrfToken": "<base64url-token>" }
+```
 
-## GET /auth/sessions
+Errors: `401 Authentication required`, `404 User not found`.
 
-**200**
+## `GET /sessions`
+
+Lists the current user's live sessions, newest first. Session timestamps are **epoch milliseconds**. Raw session IDs are never returned.
+
+`200 OK`:
 
 ```json
 {
-    "sessions": [
-        {
-            "ref": "22-char opaque reference",
-            "createdAt": 1791700000000,
-            "expiresAt": 1791786400000,
-            "remember": false,
-            "ip": "127.0.0.1",
-            "userAgent": "PostmanRuntime/7.x",
-            "suspicious": false,
-            "current": true
-        }
-    ]
+  "sessions": [
+    {
+      "ref": "abcdefghijklmnopqrstuv",
+      "createdAt": 1796342400000,
+      "expiresAt": 1796428800000,
+      "remember": false,
+      "ip": "127.0.0.1",
+      "userAgent": "PostmanRuntime/7.x",
+      "suspicious": false,
+      "current": true
+    }
+  ]
 }
 ```
 
-Newest first. Timestamps are epoch milliseconds. The raw session ID is never returned.
+`ref` is a 22-character opaque reference derived from the session ID. `current` identifies the cookie session making this request. `suspicious: true` means step-up re-authentication is required before sensitive routes.
 
-## DELETE /auth/sessions/:ref
+Errors: `401 Authentication required`.
 
-Revokes one of the caller's own sessions. If it is the current one, the cookie is cleared too.
+## `DELETE /sessions/:ref`
 
-**204**. Errors: 400 invalid `ref` format, 404 `Session not found`.
+Revokes one of the current user's sessions. The `ref` must be the 22-character reference returned by `GET /sessions`.
+
+Example:
+
+```http
+DELETE /api/v1/auth/sessions/abcdefghijklmnopqrstuv
+X-CSRF-Token: <csrfToken>
+```
+
+Returns `204 No Content`. If the target is the current session, the response also clears the cookie; log in again afterwards. Errors: `400 Invalid session reference`, `401 Authentication required`, `404 Session not found`.
+
+## Validation and failure cases
+
+| Case | Expected result |
+|---|---|
+| Register with an existing email | `409 Email already registered` |
+| Register with an existing tag | `409 Tag already taken` |
+| Register with a reserved/invalid tag | `400` with a `tag: ...` message |
+| Login with unknown email/tag or wrong password | `401 Invalid credentials` |
+| Reauth/change-password with wrong current password | `401 Incorrect password` |
+| Change password to the current password | `400` validation error |
+| Mutating request with a session but missing/stale token | `403 Invalid CSRF token` |
+| Protected route without a valid cookie | `401 Authentication required` |
+| Authentication attempts exceed limit | `429 Too many authentication attempts. Try again later.` |
+
+## Postman usage
+
+The collection automatically sends `X-CSRF-Token` when the environment contains `csrfToken`, saves tokens returned from login/register/reauth/change-password/`GET /me`, saves the current session ref after **List Sessions**, and clears session variables and the cookie jar after logout/revocation. Run requests sequentially; after re-authentication or password change, the new cookie and token replace the old session values automatically.

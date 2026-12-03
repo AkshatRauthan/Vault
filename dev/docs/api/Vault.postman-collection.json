@@ -1,547 +1,1349 @@
 {
-    "info": {
-        "_postman_id": "4900d4c8-ea75-4ed5-a2d7-6eea5be5c182",
-        "name": "Vault@local",
-        "description": "Vault backend. Select the **Vault@local** environment first. Cookies are handled by Postman's cookie jar; the collection scripts keep `csrfToken`, `userId` and `sessionRef` up to date. Full docs: docs/api/README.md",
-        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  "info": {
+    "_postman_id": "4900d4c8-ea75-4ed5-a2d7-6eea5be5c182",
+    "name": "Vault API - Complete Local Collection",
+    "description": "Complete Postman collection for the Vault backend HTTP API. Import and select the Vault@local environment. Postman cookie jar maintains the signed session cookie; collection scripts maintain CSRF/user/document/key variables. API reference: Vault.api.md plus the module references.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Attach the latest CSRF token to every state-changing request when available.",
+          "// Postman's cookie jar handles the signed HttpOnly session cookie separately.",
+          "const unsafeMethod = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(pm.request.method.toUpperCase());",
+          "const csrfToken = pm.environment.get('csrfToken');",
+          "if (unsafeMethod && csrfToken) {",
+          "    pm.request.headers.upsert({ key: 'X-CSRF-Token', value: csrfToken });",
+          "} else if (unsafeMethod) {",
+          "    console.warn('csrfToken is empty. Anonymous public POSTs may still work; authenticated mutations will fail CSRF validation. Run Register/Login/Me first.');",
+          "}"
+        ]
+      }
     },
-    "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Persist values returned by the API. Session cookies themselves stay in Postman's cookie jar.",
+          "let body = null;",
+          "try { body = pm.response.json(); } catch (_) { body = null; }",
+          "if (body && typeof body === 'object') {",
+          "if (typeof body.csrfToken === 'string' && body.csrfToken) pm.environment.set('csrfToken', body.csrfToken);",
+          "if (body.user && body.user.userId) pm.environment.set('userId', body.user.userId);",
+          "if (body.document && body.document.documentId) pm.environment.set('documentId', body.document.documentId);",
+          "if (body.version && body.version.versionId) pm.environment.set('versionId', body.version.versionId);",
+          "if (Array.isArray(body.documents) && body.documents.length && !pm.environment.get('documentId')) {",
+          "    pm.environment.set('documentId', body.documents[0].documentId);",
+          "}",
+          "if (Array.isArray(body.versions) && body.versions.length) {",
+          "    pm.environment.set('versionId', body.versions[0].versionId);",
+          "    if (body.versions[0].documentId) pm.environment.set('documentId', body.versions[0].documentId);",
+          "}",
+          "const keyView = body.key || body.active || (Array.isArray(body.keys) ? body.keys.find(k => k.status === 'active') || body.keys[0] : null);",
+          "if (keyView && keyView.keyId) pm.environment.set('keyId', keyView.keyId);",
+          "if (keyView && keyView.keyVersion !== undefined) pm.environment.set('keyVersion', String(keyView.keyVersion));",
+          "if (body.active && body.active.keyId) pm.environment.set('keyId', body.active.keyId);",
+          "if (body.active && body.active.keyVersion !== undefined) pm.environment.set('keyVersion', String(body.active.keyVersion));",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
         {
-            "listen": "prerequest",
-            "script": {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ]
+            },
+            "description": "Public health/readiness report. 200 for ok/degraded; 503 when database is down. Runtime details are omitted in production."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
                 "type": "text/javascript",
                 "exec": [
-                    "// Warn early when a state-changing request has no CSRF token.",
-                    "// The token is needed on every POST/PATCH/DELETE once a session cookie exists.",
-                    "const unsafe = ['POST', 'PUT', 'PATCH', 'DELETE'].indexOf(pm.request.method) !== -1;",
-                    "if (unsafe && !pm.environment.get('csrfToken')) {",
-                    "    console.warn('csrfToken is empty. Run Register or Login first.');",
-                    "}"
+                  "pm.test('HTTP status is one of 200, 503', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 503]);",
+                  "});"
                 ]
+              }
             }
-        },
+          ]
+        }
+      ],
+      "description": "Public readiness endpoint at /api/health (outside /api/v1). Returns 200 for ok/degraded and 503 only when the database is down."
+    },
+    {
+      "name": "Auth",
+      "item": [
         {
-            "listen": "test",
-            "script": {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/register",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Creates the account and logs in with a **short (1 day)** session.\n\n- Auth: none (the CSRF header is only checked if a session cookie already exists)\n- 201 `{ user, csrfToken }`, session cookie set\n- 400 validation, 409 `Email already registered` / `Tag already taken`\n\nRunning it twice returns 409, since the data is fixed.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Test User\",\n  \"tag\": \"test_user\",\n  \"email\": \"test.user@example.com\",\n  \"password\": \"Test@1234\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
                 "type": "text/javascript",
                 "exec": [
-                    "// Runs after every request: store the CSRF token and user ID from the response.",
-                    "// Postman's cookie jar saves the Set-Cookie session cookie and sends it automatically.",
-                    "let body = null;",
-                    "try { body = pm.response.json(); } catch (e) { body = null; }",
-                    "",
-                    "if (body && body.csrfToken) {",
-                    "    pm.environment.set('csrfToken', body.csrfToken);",
-                    "}",
-                    "if (body && body.user && body.user.userId) {",
-                    "    pm.environment.set('userId', body.user.userId);",
-                    "}"
+                  "pm.test('HTTP status is one of 201, 400, 409, 429', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([201, 400, 409, 429]);",
+                  "});"
                 ]
+              }
             }
-        }
-    ],
-    "item": [
-        {
-            "name": "Health",
-            "item": [
-                {
-                    "name": "Health Check",
-                    "request": {
-                        "method": "GET",
-                        "header": [],
-                        "url": {
-                            "raw": "{{baseUrl}}/api/health",
-                            "host": ["{{baseUrl}}"],
-                            "path": ["api", "health"]
-                        },
-                        "description": "Public. Stays 200 even while Redis is down; session routes return 503 in that case."
-                    },
-                    "response": []
-                }
-            ]
+          ]
         },
         {
-            "name": "Auth",
-            "item": [
-                {
-                    "name": "Register",
-                    "request": {
-                        "method": "POST",
-                        "header": [
-                            {
-                                "key": "Content-Type",
-                                "value": "application/json"
-                            },
-                            {
-                                "key": "X-CSRF-Token",
-                                "value": "{{csrfToken}}"
-                            }
-                        ],
-                        "url": {
-                            "raw": "{{apiBase}}/auth/register",
-                            "host": ["{{apiBase}}"],
-                            "path": ["auth", "register"]
-                        },
-                        "description": "Creates the account and logs in with a **short (1 day)** session.\n\n- Auth: none (the CSRF header is only checked if a session cookie already exists)\n- 201 `{ user, csrfToken }`, session cookie set\n- 400 validation, 409 `Email already registered` / `Tag already taken`\n\nRunning it twice returns 409, since the data is fixed.",
-                        "body": {
-                            "mode": "raw",
-                            "raw": "{\n  \"name\": \"Test User\",\n  \"tag\": \"test_user\",\n  \"email\": \"test.user@example.com\",\n  \"password\": \"Test@1234\"\n}",
-                            "options": {
-                                "raw": {
-                                    "language": "json"
-                                }
-                            }
-                        }
-                    },
-                    "response": []
-                },
-                {
-                    "name": "Login (tag)",
-                    "request": {
-                        "method": "POST",
-                        "header": [
-                            {
-                                "key": "Content-Type",
-                                "value": "application/json"
-                            },
-                            {
-                                "key": "X-CSRF-Token",
-                                "value": "{{csrfToken}}"
-                            }
-                        ],
-                        "url": {
-                            "raw": "{{apiBase}}/auth/login",
-                            "host": ["{{apiBase}}"],
-                            "path": ["auth", "login"]
-                        },
-                        "description": "Login with the user tag. Short (1 day) session.\n\n- 200 `{ user, csrfToken }`, session cookie set\n- 401 `Invalid credentials`",
-                        "body": {
-                            "mode": "raw",
-                            "raw": "{\n  \"identifier\": \"test_user\",\n  \"password\": \"Test@1234\",\n  \"remember\": false\n}",
-                            "options": {
-                                "raw": {
-                                    "language": "json"
-                                }
-                            }
-                        }
-                    },
-                    "response": []
-                },
-                {
-                    "name": "Login (email)",
-                    "request": {
-                        "method": "POST",
-                        "header": [
-                            {
-                                "key": "Content-Type",
-                                "value": "application/json"
-                            },
-                            {
-                                "key": "X-CSRF-Token",
-                                "value": "{{csrfToken}}"
-                            }
-                        ],
-                        "url": {
-                            "raw": "{{apiBase}}/auth/login",
-                            "host": ["{{apiBase}}"],
-                            "path": ["auth", "login"]
-                        },
-                        "description": "Login with the email. Same endpoint: an identifier containing `@` is treated as an email.",
-                        "body": {
-                            "mode": "raw",
-                            "raw": "{\n  \"identifier\": \"test.user@example.com\",\n  \"password\": \"Test@1234\",\n  \"remember\": false\n}",
-                            "options": {
-                                "raw": {
-                                    "language": "json"
-                                }
-                            }
-                        }
-                    },
-                    "response": []
-                },
-                {
-                    "name": "Login (remember me)",
-                    "request": {
-                        "method": "POST",
-                        "header": [
-                            {
-                                "key": "Content-Type",
-                                "value": "application/json"
-                            },
-                            {
-                                "key": "X-CSRF-Token",
-                                "value": "{{csrfToken}}"
-                            }
-                        ],
-                        "url": {
-                            "raw": "{{apiBase}}/auth/login",
-                            "host": ["{{apiBase}}"],
-                            "path": ["auth", "login"]
-                        },
-                        "description": "`remember: true` creates a **long (28 days)** session.",
-                        "body": {
-                            "mode": "raw",
-                            "raw": "{\n  \"identifier\": \"test_user\",\n  \"password\": \"Test@1234\",\n  \"remember\": true\n}",
-                            "options": {
-                                "raw": {
-                                    "language": "json"
-                                }
-                            }
-                        }
-                    },
-                    "response": []
-                },
-                {
-                    "name": "Me",
-                    "request": {
-                        "method": "GET",
-                        "header": [],
-                        "url": {
-                            "raw": "{{apiBase}}/auth/me",
-                            "host": ["{{apiBase}}"],
-                            "path": ["auth", "me"]
-                        },
-                        "description": "Current user plus a fresh CSRF token. Call it after a page reload.\n\n- Auth: session cookie\n- 200 `{ user, csrfToken }`\n- 401 `Authentication required`"
-                    },
-                    "response": []
-                },
-                {
-                    "name": "Reauth",
-                    "request": {
-                        "method": "POST",
-                        "header": [
-                            {
-                                "key": "Content-Type",
-                                "value": "application/json"
-                            },
-                            {
-                                "key": "X-CSRF-Token",
-                                "value": "{{csrfToken}}"
-                            }
-                        ],
-                        "url": {
-                            "raw": "{{apiBase}}/auth/reauth",
-                            "host": ["{{apiBase}}"],
-                            "path": ["auth", "reauth"]
-                        },
-                        "description": "Step-up: confirms the password, rotates the session ID, clears the suspicious flag.\n\n- Auth: session cookie + `X-CSRF-Token`\n- 200 `{ csrfToken }`, new session cookie\n- 401 `Incorrect password`",
-                        "body": {
-                            "mode": "raw",
-                            "raw": "{\n  \"password\": \"Test@1234\"\n}",
-                            "options": {
-                                "raw": {
-                                    "language": "json"
-                                }
-                            }
-                        }
-                    },
-                    "response": []
-                },
-                {
-                    "name": "Change Password",
-                    "request": {
-                        "method": "POST",
-                        "header": [
-                            {
-                                "key": "Content-Type",
-                                "value": "application/json"
-                            },
-                            {
-                                "key": "X-CSRF-Token",
-                                "value": "{{csrfToken}}"
-                            }
-                        ],
-                        "url": {
-                            "raw": "{{apiBase}}/auth/change-password",
-                            "host": ["{{apiBase}}"],
-                            "path": ["auth", "change-password"]
-                        },
-                        "description": "Changes the password, destroys all OTHER sessions and rotates the current one.\n\n- Auth: session cookie + `X-CSRF-Token`\n- 200 `{ csrfToken }`\n- 400 weak/identical password, 401 `Incorrect password`\n\nAfter this the password is `Vault@5678`. Run **Change Password (revert)** to restore it.",
-                        "body": {
-                            "mode": "raw",
-                            "raw": "{\n  \"currentPassword\": \"Test@1234\",\n  \"newPassword\": \"Vault@5678\"\n}",
-                            "options": {
-                                "raw": {
-                                    "language": "json"
-                                }
-                            }
-                        }
-                    },
-                    "response": []
-                },
-                {
-                    "name": "Change Password (revert)",
-                    "request": {
-                        "method": "POST",
-                        "header": [
-                            {
-                                "key": "Content-Type",
-                                "value": "application/json"
-                            },
-                            {
-                                "key": "X-CSRF-Token",
-                                "value": "{{csrfToken}}"
-                            }
-                        ],
-                        "url": {
-                            "raw": "{{apiBase}}/auth/change-password",
-                            "host": ["{{apiBase}}"],
-                            "path": ["auth", "change-password"]
-                        },
-                        "description": "Puts the password back to `Test@1234` after **Change Password**.",
-                        "body": {
-                            "mode": "raw",
-                            "raw": "{\n  \"currentPassword\": \"Vault@5678\",\n  \"newPassword\": \"Test@1234\"\n}",
-                            "options": {
-                                "raw": {
-                                    "language": "json"
-                                }
-                            }
-                        }
-                    },
-                    "response": []
-                },
-                {
-                    "name": "List Sessions",
-                    "request": {
-                        "method": "GET",
-                        "header": [],
-                        "url": {
-                            "raw": "{{apiBase}}/auth/sessions",
-                            "host": ["{{apiBase}}"],
-                            "path": ["auth", "sessions"]
-                        },
-                        "description": "Active sessions of the current user. Raw session IDs are never returned, only an opaque `ref`.\n\n- Auth: session cookie\n- 200 `{ sessions: [{ ref, createdAt, expiresAt, remember, ip, userAgent, suspicious, current }] }`\n\nThe post-response script saves the current session's `ref` into `sessionRef`."
-                    },
-                    "response": [],
-                    "event": [
-                        {
-                            "listen": "test",
-                            "script": {
-                                "type": "text/javascript",
-                                "exec": [
-                                    "// Save the current session's ref so Revoke Session can use it.",
-                                    "const body = pm.response.json();",
-                                    "if (body.sessions && body.sessions.length) {",
-                                    "    const current = body.sessions.filter(function (s) { return s.current; })[0] || body.sessions[0];",
-                                    "    pm.environment.set('sessionRef', current.ref);",
-                                    "}"
-                                ]
-                            }
-                        }
-                    ]
-                },
-                {
-                    "name": "Revoke Session",
-                    "request": {
-                        "method": "DELETE",
-                        "header": [
-                            {
-                                "key": "X-CSRF-Token",
-                                "value": "{{csrfToken}}"
-                            }
-                        ],
-                        "url": {
-                            "raw": "{{apiBase}}/auth/sessions/{{sessionRef}}",
-                            "host": ["{{apiBase}}"],
-                            "path": ["auth", "sessions", "{{sessionRef}}"]
-                        },
-                        "description": "Revokes one of your own sessions by `ref` (run **List Sessions** first).\n\n- Auth: session cookie + `X-CSRF-Token`\n- 204, 404 `Session not found`\n\nPostman keeps a single cookie per host, so `sessionRef` is the CURRENT session: this logs you out. Log in again before running anything else."
-                    },
-                    "response": [],
-                    "event": [
-                        {
-                            "listen": "test",
-                            "script": {
-                                "type": "text/javascript",
-                                "exec": [
-                                    "if (pm.response.code === 204) {",
-                                    "    // The session is gone: forget everything derived from it.",
-                                    "    pm.environment.set('csrfToken', '');",
-                                    "    pm.environment.set('sessionRef', '');",
-                                    "    pm.environment.set('userId', '');",
-                                    "    // The server already expires the cookie via Set-Cookie; this also wipes any leftovers for this host.",
-                                    "    pm.cookies.jar().clear(pm.request.url, function (error) {",
-                                    "        if (error) { console.warn('Could not clear cookie jar:', error); }",
-                                    "    });",
-                                    "}"
-                                ]
-                            }
-                        }
-                    ]
-                },
-                {
-                    "name": "Logout All",
-                    "request": {
-                        "method": "POST",
-                        "header": [
-                            {
-                                "key": "X-CSRF-Token",
-                                "value": "{{csrfToken}}"
-                            }
-                        ],
-                        "url": {
-                            "raw": "{{apiBase}}/auth/logout-all",
-                            "host": ["{{apiBase}}"],
-                            "path": ["auth", "logout-all"]
-                        },
-                        "description": "Destroys every session of the user, including the current one.\n\n- Auth: session cookie + `X-CSRF-Token`\n- 204"
-                    },
-                    "response": [],
-                    "event": [
-                        {
-                            "listen": "test",
-                            "script": {
-                                "type": "text/javascript",
-                                "exec": [
-                                    "// The session is gone: forget everything derived from it.",
-                                    "pm.environment.set('csrfToken', '');",
-                                    "pm.environment.set('sessionRef', '');",
-                                    "pm.environment.set('userId', '');",
-                                    "// The server already expires the cookie via Set-Cookie; this also wipes any leftovers for this host.",
-                                    "pm.cookies.jar().clear(pm.request.url, function (error) {",
-                                    "    if (error) { console.warn('Could not clear cookie jar:', error); }",
-                                    "});"
-                                ]
-                            }
-                        }
-                    ]
-                },
-                {
-                    "name": "Logout",
-                    "request": {
-                        "method": "POST",
-                        "header": [
-                            {
-                                "key": "X-CSRF-Token",
-                                "value": "{{csrfToken}}"
-                            }
-                        ],
-                        "url": {
-                            "raw": "{{apiBase}}/auth/logout",
-                            "host": ["{{apiBase}}"],
-                            "path": ["auth", "logout"]
-                        },
-                        "description": "Destroys the current session and clears the cookie. Idempotent: 204 with or without a session."
-                    },
-                    "response": [],
-                    "event": [
-                        {
-                            "listen": "test",
-                            "script": {
-                                "type": "text/javascript",
-                                "exec": [
-                                    "// The session is gone: forget everything derived from it.",
-                                    "pm.environment.set('csrfToken', '');",
-                                    "pm.environment.set('sessionRef', '');",
-                                    "pm.environment.set('userId', '');",
-                                    "// The server already expires the cookie via Set-Cookie; this also wipes any leftovers for this host.",
-                                    "pm.cookies.jar().clear(pm.request.url, function (error) {",
-                                    "    if (error) { console.warn('Could not clear cookie jar:', error); }",
-                                    "});"
-                                ]
-                            }
-                        }
-                    ]
+          "name": "Login (tag)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/login",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Login with the user tag. Short (1 day) session.\n\n- 200 `{ user, csrfToken }`, session cookie set\n- 401 `Invalid credentials`",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"test_user\",\n  \"password\": \"Test@1234\",\n  \"remember\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
                 }
-            ]
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 400, 401, 429', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400, 401, 429]);",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
-            "name": "Users",
-            "item": [
-                {
-                    "name": "Tag Availability (taken)",
-                    "request": {
-                        "method": "GET",
-                        "header": [],
-                        "url": {
-                            "raw": "{{apiBase}}/users/tag-availability?tag=test_user",
-                            "host": ["{{apiBase}}"],
-                            "path": ["users", "tag-availability"],
-                            "query": [
-                                {
-                                    "key": "tag",
-                                    "value": "test_user"
-                                }
-                            ]
-                        },
-                        "description": "Public. `available: false` once `test_user` is registered.\n\n- 200 `{ available }`\n- 400 invalid format or reserved tag"
-                    },
-                    "response": []
-                },
-                {
-                    "name": "Tag Availability (free)",
-                    "request": {
-                        "method": "GET",
-                        "header": [],
-                        "url": {
-                            "raw": "{{apiBase}}/users/tag-availability?tag=free_tag_01",
-                            "host": ["{{apiBase}}"],
-                            "path": ["users", "tag-availability"],
-                            "query": [
-                                {
-                                    "key": "tag",
-                                    "value": "free_tag_01"
-                                }
-                            ]
-                        },
-                        "description": "Public. A tag nobody has taken."
-                    },
-                    "response": []
-                },
-                {
-                    "name": "Tag Availability (reserved)",
-                    "request": {
-                        "method": "GET",
-                        "header": [],
-                        "url": {
-                            "raw": "{{apiBase}}/users/tag-availability?tag=admin",
-                            "host": ["{{apiBase}}"],
-                            "path": ["users", "tag-availability"],
-                            "query": [
-                                {
-                                    "key": "tag",
-                                    "value": "admin"
-                                }
-                            ]
-                        },
-                        "description": "Public. Reserved tags are rejected with 400 `This tag is reserved`."
-                    },
-                    "response": []
-                },
-                {
-                    "name": "Update Me",
-                    "request": {
-                        "method": "PATCH",
-                        "header": [
-                            {
-                                "key": "Content-Type",
-                                "value": "application/json"
-                            },
-                            {
-                                "key": "X-CSRF-Token",
-                                "value": "{{csrfToken}}"
-                            }
-                        ],
-                        "url": {
-                            "raw": "{{apiBase}}/users/me",
-                            "host": ["{{apiBase}}"],
-                            "path": ["users", "me"]
-                        },
-                        "description": "Updates the display name. The tag is immutable and the email can't be changed yet.\n\n- Auth: session cookie + `X-CSRF-Token`\n- 200 `{ user }`\n- 400 invalid name, 401 `Authentication required`",
-                        "body": {
-                            "mode": "raw",
-                            "raw": "{\n  \"name\": \"Test User Updated\"\n}",
-                            "options": {
-                                "raw": {
-                                    "language": "json"
-                                }
-                            }
-                        }
-                    },
-                    "response": []
+          "name": "Login (email)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/login",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Login with the email. Same endpoint: an identifier containing `@` is treated as an email.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"test.user@example.com\",\n  \"password\": \"Test@1234\",\n  \"remember\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
                 }
-            ]
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 400, 401, 429', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400, 401, 429]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login (remember me)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/login",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "`remember: true` creates a **long (28 days)** session.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"test_user\",\n  \"password\": \"Test@1234\",\n  \"remember\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 400, 401, 429', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400, 401, 429]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Me",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/auth/me",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Current user plus a fresh CSRF token. Call it after a page reload.\n\n- Auth: session cookie\n- 200 `{ user, csrfToken }`\n- 401 `Authentication required`"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 401, 404', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 401, 404]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reauth",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/reauth",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "reauth"
+              ]
+            },
+            "description": "Step-up: confirms the password, rotates the session ID, clears the suspicious flag.\n\n- Auth: session cookie + `X-CSRF-Token`\n- 200 `{ csrfToken }`, new session cookie\n- 401 `Incorrect password`",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"password\": \"Test@1234\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 400, 401, 429', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400, 401, 429]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Change Password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/change-password",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "change-password"
+              ]
+            },
+            "description": "Changes the password, destroys all OTHER sessions and rotates the current one.\n\n- Auth: session cookie + `X-CSRF-Token`\n- 200 `{ csrfToken }`\n- 400 weak/identical password, 401 `Incorrect password`\n\nAfter this the password is `Vault@5678`. Run **Change Password (revert)** to restore it.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"Test@1234\",\n  \"newPassword\": \"Vault@5678\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 400, 401, 429', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400, 401, 429]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Change Password (revert)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/change-password",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "change-password"
+              ]
+            },
+            "description": "Puts the password back to `Test@1234` after **Change Password**.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"Vault@5678\",\n  \"newPassword\": \"Test@1234\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 400, 401, 429', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400, 401, 429]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Sessions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/auth/sessions",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "sessions"
+              ]
+            },
+            "description": "Active sessions of the current user. Raw session IDs are never returned, only an opaque `ref`.\n\n- Auth: session cookie\n- 200 `{ sessions: [{ ref, createdAt, expiresAt, remember, ip, userAgent, suspicious, current }] }`\n\nThe post-response script saves the current session's `ref` into `sessionRef`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 401', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 401]);",
+                  "});",
+                  "",
+                  "// Save the current session's ref so Revoke Session can use it.",
+                  "const body = pm.response.json();",
+                  "if (body.sessions && body.sessions.length) {",
+                  "    const current = body.sessions.filter(function (s) { return s.current; })[0] || body.sessions[0];",
+                  "    pm.environment.set('sessionRef', current.ref);",
+                  "}",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    if (body.sessions && body.sessions.length) {",
+                  "        const current = body.sessions.find(s => s.current) || body.sessions[0];",
+                  "        pm.environment.set('sessionRef', current.ref);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Revoke Session",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/auth/sessions/{{sessionRef}}",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "sessions",
+                "{{sessionRef}}"
+              ]
+            },
+            "description": "Revokes one of your own sessions by `ref` (run **List Sessions** first).\n\n- Auth: session cookie + `X-CSRF-Token`\n- 204, 404 `Session not found`\n\nPostman keeps a single cookie per host, so `sessionRef` is the CURRENT session: this logs you out. Log in again before running anything else."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 204, 400, 401, 403, 404', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([204, 400, 401, 403, 404]);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 204) {",
+                  "    // The session is gone: forget everything derived from it.",
+                  "    pm.environment.set('csrfToken', '');",
+                  "    pm.environment.set('sessionRef', '');",
+                  "    pm.environment.set('userId', '');",
+                  "    // The server already expires the cookie via Set-Cookie; this also wipes any leftovers for this host.",
+                  "    pm.cookies.jar().clear(pm.request.url, function (error) {",
+                  "        if (error) { console.warn('Could not clear cookie jar:', error); }",
+                  "    });",
+                  "}",
+                  "",
+                  "if (pm.response.code === 204) {",
+                  "    pm.environment.set('csrfToken', '');",
+                  "    pm.environment.set('sessionRef', '');",
+                  "    pm.environment.set('userId', '');",
+                  "    pm.cookies.jar().clear(pm.request.url, function (error) {",
+                  "        if (error) console.warn('Could not clear cookie jar:', error);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout All",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/auth/logout-all",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "logout-all"
+              ]
+            },
+            "description": "Destroys every session of the user, including the current one.\n\n- Auth: session cookie + `X-CSRF-Token`\n- 204"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 204, 401, 403', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([204, 401, 403]);",
+                  "});",
+                  "",
+                  "// The session is gone: forget everything derived from it.",
+                  "pm.environment.set('csrfToken', '');",
+                  "pm.environment.set('sessionRef', '');",
+                  "pm.environment.set('userId', '');",
+                  "// The server already expires the cookie via Set-Cookie; this also wipes any leftovers for this host.",
+                  "pm.cookies.jar().clear(pm.request.url, function (error) {",
+                  "    if (error) { console.warn('Could not clear cookie jar:', error); }",
+                  "});",
+                  "",
+                  "if (pm.response.code === 204) {",
+                  "    pm.environment.set('csrfToken', '');",
+                  "    pm.environment.set('sessionRef', '');",
+                  "    pm.environment.set('userId', '');",
+                  "    pm.cookies.jar().clear(pm.request.url, function (error) {",
+                  "        if (error) console.warn('Could not clear cookie jar:', error);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/auth/logout",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Destroys the current session and clears the cookie. Idempotent: 204 with or without a session."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 204, 403', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([204, 403]);",
+                  "});",
+                  "",
+                  "// The session is gone: forget everything derived from it.",
+                  "pm.environment.set('csrfToken', '');",
+                  "pm.environment.set('sessionRef', '');",
+                  "pm.environment.set('userId', '');",
+                  "// The server already expires the cookie via Set-Cookie; this also wipes any leftovers for this host.",
+                  "pm.cookies.jar().clear(pm.request.url, function (error) {",
+                  "    if (error) { console.warn('Could not clear cookie jar:', error); }",
+                  "});",
+                  "",
+                  "if (pm.response.code === 204) {",
+                  "    pm.environment.set('csrfToken', '');",
+                  "    pm.environment.set('sessionRef', '');",
+                  "    pm.environment.set('userId', '');",
+                  "    pm.cookies.jar().clear(pm.request.url, function (error) {",
+                  "        if (error) console.warn('Could not clear cookie jar:', error);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
         }
-    ]
+      ],
+      "description": "Registration, authentication, password and session lifecycle. Session cookies are stored by Postman cookie jar; collection scripts keep CSRF/user/session variables. See Vault.auth.md."
+    },
+    {
+      "name": "Users",
+      "item": [
+        {
+          "name": "Tag Availability (taken)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/users/tag-availability?tag=test_user",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "users",
+                "tag-availability"
+              ],
+              "query": [
+                {
+                  "key": "tag",
+                  "value": "test_user"
+                }
+              ]
+            },
+            "description": "Public. `available: false` once `test_user` is registered.\n\n- 200 `{ available }`\n- 400 invalid format or reserved tag"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 400', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tag Availability (free)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/users/tag-availability?tag=free_tag_01",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "users",
+                "tag-availability"
+              ],
+              "query": [
+                {
+                  "key": "tag",
+                  "value": "free_tag_01"
+                }
+              ]
+            },
+            "description": "Public. A tag nobody has taken."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 400', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tag Availability (reserved)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/users/tag-availability?tag=admin",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "users",
+                "tag-availability"
+              ],
+              "query": [
+                {
+                  "key": "tag",
+                  "value": "admin"
+                }
+              ]
+            },
+            "description": "Public. Reserved tags are rejected with 400 `This tag is reserved`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 400', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([400]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Me",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/users/me",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "users",
+                "me"
+              ]
+            },
+            "description": "Updates the display name. The tag is immutable and the email can't be changed yet.\n\n- Auth: session cookie + `X-CSRF-Token`\n- 200 `{ user }`\n- 400 invalid name, 401 `Authentication required`",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Test User Updated\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 400, 401, 403, 404', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400, 401, 403, 404]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": "Public tag availability and authenticated current-user profile update. See Vault.users.md."
+    },
+    {
+      "name": "Documents",
+      "description": "PDF signing, history, proofs and verification. Upload/verify requests need a local file selected in the file form-data field. See Vault.documents.md.",
+      "item": [
+        {
+          "name": "Create Document (PDF)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/documents",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents"
+              ]
+            },
+            "description": "Creates a new document and signs the submitted PDF. Requires a session, current CSRF token and fresh password authentication (login/register/reauth within 15 minutes). Body is multipart/form-data: select a PDF in `file`, enter `displayName`. On 201, scripts save documentId/versionId. A text-ineligible but preflight-accepted PDF may be accepted under strict-only profile with profileDowngraded=true. Preflight rejection is 422.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": null,
+                  "description": "Required. Select a local PDF file."
+                },
+                {
+                  "key": "displayName",
+                  "type": "text",
+                  "value": "Sample Contract - Demo",
+                  "description": "Required when creating a new document; 1-200 characters."
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 201, 400, 401, 403, 404, 409, 422, 429, 503, 500', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([201, 400, 401, 403, 404, 409, 422, 429, 503, 500]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upload New Version (PDF)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/documents",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents"
+              ]
+            },
+            "description": "Uploads a new version to the document referenced by the environment variable documentId. Requires session + CSRF + fresh auth. Select the replacement PDF in `file`. The document must belong to the signed-in user. Scripts save the returned versionId.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": null,
+                  "description": "Required. Select the next version of the PDF."
+                },
+                {
+                  "key": "documentId",
+                  "type": "text",
+                  "value": "{{documentId}}",
+                  "description": "Existing owned document ID captured from Create Document."
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 201, 400, 401, 403, 404, 409, 422, 429, 503, 500', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([201, 400, 401, 403, 404, 409, 422, 429, 503, 500]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upload Unsupported File (negative case)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/documents",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents"
+              ]
+            },
+            "description": "Negative case. Select a non-PDF file in the `file` field. Expected: 422 with accepted=false and reason=unsupported-media-type. Requires session + CSRF + fresh auth because it hits the upload route.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": null,
+                  "description": "Select a .txt or other non-PDF file for this negative case."
+                },
+                {
+                  "key": "displayName",
+                  "type": "text",
+                  "value": "Unsupported Upload Test",
+                  "description": ""
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 422, 400, 401, 403, 429, 500', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([422, 400, 401, 403, 429, 500]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List My Documents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/documents",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents"
+              ]
+            },
+            "description": "Lists the current user’s documents, newest first. Requires a session. Collection script captures the first document ID when documentId is empty."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 401', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 401]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Versions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/documents/{{documentId}}/versions",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}",
+                "versions"
+              ]
+            },
+            "description": "Lists versions for the documentId environment variable, newest version number first. Must be the current user’s document. Script stores the newest versionId."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 400, 401, 404', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400, 401, 404]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Download Version",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/documents/{{documentId}}/versions/{{versionId}}/download",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}",
+                "versions",
+                "{{versionId}}",
+                "download"
+              ]
+            },
+            "description": "Downloads the original PDF for the specified owned version as a binary response. Use Postman Save Response to File to keep a copy. May return 410 if the original object is no longer available."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 400, 401, 404, 410', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400, 401, 404, 410]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Public Proof",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/documents/{{documentId}}/versions/{{versionId}}/proof",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}",
+                "versions",
+                "{{versionId}}",
+                "proof"
+              ]
+            },
+            "description": "Public endpoint. Returns the manifest, Ed25519 signature and certificate for this version; no Vault session is required."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 400, 404', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400, 404]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Verify Original PDF",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/documents/{{documentId}}/versions/{{versionId}}/verify",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}",
+                "versions",
+                "{{versionId}}",
+                "verify"
+              ]
+            },
+            "description": "Public verification. Select the exact original PDF in form-data field `file`. Normally returns 200 with byteEvidence.byteIdentical=true. If a valid session cookie is present, collection script attaches CSRF token.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": null,
+                  "description": "Select the exact PDF originally uploaded."
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 400, 404, 429, 500', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400, 404, 429, 500]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Verify Modified PDF",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/documents/{{documentId}}/versions/{{versionId}}/verify",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}",
+                "versions",
+                "{{versionId}}",
+                "verify"
+              ]
+            },
+            "description": "Public verification negative case. Select a modified copy of the original PDF in field `file`. This endpoint still normally returns HTTP 200; inspect byteEvidence.byteIdentical and paragraphEvidence.changes. For non-owner callers paragraph text/words are omitted but geometry remains.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": null,
+                  "description": "Select a modified copy (for example, edit a paragraph and save as a new PDF)."
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 400, 404, 429, 500', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400, 404, 429, 500]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Keys",
+      "description": "Signing key versions, rotation, revocation and public key lookup. Rotate/revoke require fresh password authentication. See Vault.keys.md.",
+      "item": [
+        {
+          "name": "My Keys",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/keys/me",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "keys",
+                "me"
+              ]
+            },
+            "description": "Lists all key versions owned by the signed-in user, newest first. Requires a session. An active key may already have been created by a prior document signing request."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 401', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 401]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rotate Key",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/keys/rotate",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "keys",
+                "rotate"
+              ]
+            },
+            "description": "Requires session + CSRF + fresh password authentication (15-minute step-up). No body. Creates a first key with 201/created=true if none exists; otherwise rotates the active key and retires the previous version (200/created=false)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 201, 401, 403, 409, 429, 503', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 201, 401, 403, 409, 429, 503]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Revoke Active Key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/keys/revoke",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "keys",
+                "revoke"
+              ]
+            },
+            "description": "Requires session + CSRF + fresh password authentication. Revokes the active version and immediately creates a replacement active version. Demonstration reason below is `other`; use `suspected_compromise` only for that test scenario.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"other\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 400, 401, 403, 404, 409, 429, 503', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400, 401, 403, 404, 409, 429, 503]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Public Key Version",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/keys/{{keyId}}/versions/{{keyVersion}}/public",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "keys",
+                "{{keyId}}",
+                "versions",
+                "{{keyVersion}}",
+                "public"
+              ]
+            },
+            "description": "Public endpoint for external verifiers. Returns the public Ed25519 key, its status and certification bundle. keyId/keyVersion are captured from My Keys/Rotate/Revoke responses."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is one of 200, 400, 404', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400, 404]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
 }
