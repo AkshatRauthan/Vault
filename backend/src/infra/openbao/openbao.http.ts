@@ -1,5 +1,5 @@
-import https from 'node:https';
 import { readFileSync } from 'node:fs';
+import https from 'node:https';
 
 /**
  * Minimal OpenBao HTTP layer on node:https. It trusts only the CA file it is given
@@ -22,6 +22,8 @@ export interface IRequestOptions {
     allowStatuses?: number[];
     /** Override the client's token; pass null to send the request without one. */
     token?: string | null;
+    /** Cap on the response body. Default 1 MiB (plenty for key and signing calls); raise it for bulk encrypt/decrypt. */
+    maxResponseBytes?: number;
 }
 
 export interface IOpenBaoResponse<T = unknown> {
@@ -64,18 +66,11 @@ export const createOpenBaoHttp = (options: IOpenBaoHttpOptions): IOpenBaoHttp =>
         throw new OpenBaoError('OpenBao address must use https://', null);
     }
 
-    // Defer reading the CA file until the first request. Otherwise importing the app would
-    // throw synchronously when local certificates have not been generated yet, before startup
-    // can report the dependency failure through its normal error path.
-    let agent: https.Agent | undefined;
-    const getAgent = (): https.Agent => {
-        agent ??= new https.Agent({
-            ca: readFileSync(options.caCertPath),
-            keepAlive: true,
-            minVersion: 'TLSv1.2',
-        });
-        return agent;
-    };
+    const agent = new https.Agent({
+        ca: readFileSync(options.caCertPath),
+        keepAlive: true,
+        minVersion: 'TLSv1.2',
+    });
     const timeoutMs = options.timeoutMs ?? 5000;
 
     const request = <T = unknown>(
@@ -86,6 +81,7 @@ export const createOpenBaoHttp = (options: IOpenBaoHttpOptions): IOpenBaoHttp =>
     ): Promise<IOpenBaoResponse<T>> =>
         new Promise((resolve, reject) => {
             const payload = body === undefined ? undefined : JSON.stringify(body);
+            const maxBytes = requestOptions.maxResponseBytes ?? MAX_BODY_BYTES;
             const token = requestOptions.token === undefined ? options.token : requestOptions.token;
 
             const headers: Record<string, string | number> = { Accept: 'application/json' };
@@ -102,7 +98,7 @@ export const createOpenBaoHttp = (options: IOpenBaoHttpOptions): IOpenBaoHttp =>
                     path: `/v1/${apiPath}`,
                     method,
                     headers,
-                    agent: getAgent(),
+                    agent,
                 },
                 (res) => {
                     const chunks: Buffer[] = [];
@@ -110,7 +106,7 @@ export const createOpenBaoHttp = (options: IOpenBaoHttpOptions): IOpenBaoHttp =>
 
                     res.on('data', (chunk: Buffer) => {
                         size += chunk.length;
-                        if (size > MAX_BODY_BYTES) {
+                        if (size > maxBytes) {
                             req.destroy(new Error('response too large'));
                             return;
                         }
@@ -155,5 +151,5 @@ export const createOpenBaoHttp = (options: IOpenBaoHttpOptions): IOpenBaoHttp =>
             req.end();
         });
 
-    return { request, close: () => agent?.destroy() };
+    return { request, close: () => agent.destroy() };
 };

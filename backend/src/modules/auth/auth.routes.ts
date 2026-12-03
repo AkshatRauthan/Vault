@@ -1,6 +1,6 @@
 import { Router } from 'express';
 
-import { validate } from '@shared';
+import { validate, authRateLimit } from '@shared';
 import { requireSession } from '@vault/modules/session';
 
 import { AuthController } from './auth.controller';
@@ -12,12 +12,14 @@ export const authRouter: Router = Router();
 // No Authentication needed
 authRouter.post(
     '/register',
+	authRateLimit,
     validate({ body: registerBodySchema }),
     AuthController.register
 );
 
 authRouter.post(
     '/login',
+	authRateLimit,
     validate({ body: loginBodySchema }),
     AuthController.login
 );
@@ -40,12 +42,14 @@ authRouter.post(
 
 authRouter.post(
     '/reauth',
+	authRateLimit,
     validate({ body: reauthBodySchema }),
     AuthController.reauth
 );
 
 authRouter.post(
     '/change-password',
+	authRateLimit,
     validate({ body: changePasswordBodySchema }),
     AuthController.changePassword,
 );

@@ -1,9 +1,9 @@
 import { Router } from 'express';
 
+import { keyRouter } from '@vault/modules/keys';
 import { authRouter } from '@vault/modules/auth';
 import { userRouter } from '@vault/modules/user';
 import { documentRouter } from '@vault/modules/document';
-import { keyRouter } from '@vault/modules/keys';
 
 
 const router: Router = Router();

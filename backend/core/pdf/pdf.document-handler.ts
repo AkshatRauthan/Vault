@@ -1,7 +1,7 @@
 import { PDF_MAGIC, PDF_TEXT_PROFILE, PREFLIGHT_POLICY, TEXT_NORMALIZATION_VERSION } from './pdf.constants';
 import { isTextProfileEligible, runPdfPreflight } from './pdf.handler';
 import { buildTextTree } from './pdf.text-tree';
-import type { IDocumentHandler } from '../sign/document-handler';
+import type { IDocumentHandler } from '@core/sign/document-handler';
 import type { IPreflightLimits } from './pdf.types';
 
 const MEDIA_TYPE = 'application/pdf';
@@ -36,6 +36,9 @@ export const createPdfDocumentHandler = (limits: IPreflightLimits): IDocumentHan
                 unitCount: tree.pageCount,
                 root: tree.root,
                 leafHashes: tree.leafHashes,
+                // Raw pages, so the caller can encrypt-and-store them for a later word-level diff.
+                // core/sign never inspects this; only PDF-aware callers (document.service.ts) cast it back.
+                rawUnits: outcome.pages,
             },
         };
     },

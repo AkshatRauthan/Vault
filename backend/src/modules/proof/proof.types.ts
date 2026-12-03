@@ -1,4 +1,4 @@
-import { IKeyCertificate, ISignedManifest } from '../../../core/sign';
+import { IKeyCertificate, ISignedManifest } from '@core/sign';
 
 /** Shape returned by the repository. proofId is the uuidv7 primary key. */
 export interface IProofRecord {
@@ -26,6 +26,11 @@ export interface INewProofInput {
     certificate: IKeyCertificate;
     signedByUserId: string;
     textLeafHashes?: string[];
+    /**
+     * Encrypted, compressed page text records (for word-level diffs). Can be several MB, so it is
+     * deliberately NOT part of IProofRecord: normal reads exclude it. Fetch it with findEncryptedTextRecords.
+     */
+    encryptedTextRecords?: string;
 }
 
 export interface ISegmentIndexRecord {

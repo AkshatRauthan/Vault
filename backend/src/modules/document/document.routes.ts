@@ -1,5 +1,6 @@
 import { Router } from 'express';
 
+import { signRateLimit, verifyRateLimit } from '@shared';
 import { DocumentController } from './document.controller';
 import { requireFreshAuth, requireSession } from '@vault/modules/session';
 
@@ -8,6 +9,7 @@ export const documentRouter: Router = Router();
 // Authenticated: uploading and signing is a sensitive action (step-up required).
 documentRouter.post(
     '/',
+	signRateLimit,
     requireSession,
     requireFreshAuth(),
     DocumentController.uploadMiddleware,
@@ -40,6 +42,7 @@ documentRouter.get(
 
 documentRouter.post(
     '/:documentId/versions/:versionId/verify',
+	verifyRateLimit,
     DocumentController.verifyMiddleware,
     DocumentController.verify,
 );

@@ -1,6 +1,7 @@
 import { HealthStatus, IDependencyCheck, IHealthReport } from './health.types';
 
 import { ServerConfig } from '@vault/config';
+import { pingStorage } from '@vault/infra/storage';
 import { pingOpenBao } from '@vault/infra/openbao';
 import { getDbStatus, pingDb } from '@vault/infra/db';
 import { getCacheDowntimeMs, getCacheStatus, pingCache } from '@vault/infra/cache';
@@ -60,10 +61,12 @@ export const HealthService = {
         const dbState = getDbStatus();
         const cacheState = getCacheStatus();
 
-        const [database, cache, signing] = await Promise.all([
+        const [database, cache, signing, storage] = await Promise.all([
             runCheck(dbState, dbState === 'connected', pingDb),
             runCheck(cacheState, cacheState === 'ready', pingCache),
-            checkSigning()
+            checkSigning(),
+            // Storage has no connection-state flag to check first like the others, so it always pings live.
+            runCheck('unknown', true, pingStorage),
         ]);
 
         if (cache.status === 'down') {
@@ -73,14 +76,14 @@ export const HealthService = {
 
         let status: HealthStatus = 'ok';
         if (database.status === 'down') status = 'down';
-        else if (cache.status === 'down' || signing.status === 'down') status = 'degraded';
+        else if (cache.status === 'down' || signing.status === 'down' || storage.status === 'down') status = 'degraded';
 
         const report: IHealthReport = {
             status,
             service: ServerConfig.SERVICE_NAME,
             timestamp: new Date().toISOString(),
             uptime: Math.round(process.uptime()),
-            checks: { database, cache, signing },
+            checks: { database, cache, signing, storage },
         };
 
         if (ServerConfig.NODE_ENV !== 'production') {
