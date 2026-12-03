@@ -12,6 +12,9 @@ export {
     STRICT_PROFILE,
     TEXT_NORMALIZATION_VERSION,
     PDF_TEXT_PROFILE,
+    PDF_PARAGRAPH_PROFILE,
+    PDF_PARAGRAPH_SEGMENTATION,
+    PDF_PARAGRAPH_CANONICALIZATION,
 } from './sign.constants';
 
 export type {
@@ -43,3 +46,4 @@ export type {
     IPlatformKeyRef,
     IProviderKeyVersion
 } from './key-provider';
+export type { IPdfParagraphManifest, IPdfParagraphManifestInput } from './sign.types';

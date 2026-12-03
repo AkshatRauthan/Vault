@@ -46,7 +46,7 @@ export const ProofRepository = {
 
 	/** Only the encrypted text blob for one version, or null. Separate from normal reads because it can be large. */
 	async findEncryptedTextRecords(versionId: string): Promise<string | null> {
-		const doc = await ProofModel.findOne({ versionId }).select('+encryptedTextRecords').exec();
+		const doc = await ProofModel.findOne({ versionId }).select('+encryptedTextRecords').lean().exec();
 		return doc?.encryptedTextRecords ?? null;
 	},
 

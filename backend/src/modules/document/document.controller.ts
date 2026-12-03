@@ -134,7 +134,7 @@ export const DocumentController = {
     verify: handle(async (req, res) => {
         if (!req.file) throw new CustomError('A file is required', StatusCodes.BAD_REQUEST);
         const { documentId, versionId } = parse(versionParamsSchema, req.params) as VersionParams;
-        const result = await DocumentVerifyService.verify(documentId, versionId, req.file.buffer);
+        const result = await DocumentVerifyService.verify(documentId, versionId, req.file.buffer, req.session?.data.userId);
         res.status(StatusCodes.OK).json(result);
     }),
 

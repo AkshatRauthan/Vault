@@ -1,39 +1,102 @@
 import { Readable } from 'node:stream';
+import { gunzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import { CustomError, Logger } from '@shared';
 import { StatusCodes } from 'http-status-codes';
 
 import { PlatformTrustConfig, PreflightConfig } from '@vault/config';
-
 import { IKeyService } from '@vault/modules/keys';
 import { ProofRepository } from '@vault/modules/proof';
-import { diffTextEvidence, runPdfPreflight, type ITextEvidenceDiff } from '@core/pdf';
-import { PDF_TEXT_PROFILE, verifyCandidate, type IVerificationResult } from '@core/sign';
-
+import {
+    diffParagraphEvidence,
+    diffTextEvidence,
+    runPdfPreflight,
+    type IParagraphEvidenceDiff,
+    type IParagraphIndex,
+    type ITextEvidenceDiff,
+} from '@core/pdf';
+import { PDF_PARAGRAPH_PROFILE, PDF_TEXT_PROFILE, verifyCandidate, type IVerificationResult } from '@core/sign';
 import { DocumentRepository } from './document.repository';
+
+const gunzipAsync = promisify(gunzip);
+const MAX_DECOMPRESSED_INDEX_BYTES = 64 * 1024 * 1024;
 
 export interface IDocumentVerifyResult {
     byteEvidence: IVerificationResult;
-    /** Present only when the proof was signed under a content (e.g. text) evidence profile. */
+    /** Present only for legacy vault-pdf-text-v1 proofs. */
     textEvidence?: ITextEvidenceDiff;
+    /** Paragraph-level changes with old/current PDF-space rectangles for browser highlighting. */
+    paragraphEvidence?: IParagraphEvidenceDiff;
+    /** Why paragraph localization was unavailable; byte verification is still returned. */
+    paragraphEvidenceUnavailableReason?: string;
 }
 
 export interface IDocumentVerifyDeps {
     keyService: IKeyService;
     proofRepository: typeof ProofRepository;
     documentRepository: typeof DocumentRepository;
+    decryptTextIndex: (ciphertext: string) => Promise<Buffer>;
 }
 
+const isBounds = (value: unknown): value is [number, number, number, number] =>
+    Array.isArray(value) && value.length === 4 && value.every((n) => typeof n === 'number' && Number.isFinite(n));
+
+const parseParagraphIndex = (bytes: Buffer): IParagraphIndex => {
+    const value = JSON.parse(bytes.toString('utf8')) as Partial<IParagraphIndex>;
+    if (
+        value.schema !== 'vault-pdf-paragraph-index/v1' ||
+        value.coordinateSpace !== 'pdf-user-space-bottom-left' ||
+        value.segmentation !== 'pdf-paragraph-v1' ||
+        value.canonicalization !== 'canonical-v1' ||
+        !Number.isInteger(value.pageCount) ||
+        !Array.isArray(value.pages) ||
+        value.pages.length !== value.pageCount
+    ) {
+        throw new Error('Stored paragraph index metadata is invalid');
+    }
+
+    const pages = value.pages.map((page, index) => {
+        if (!page || page.page !== index + 1 || !Array.isArray(page.paragraphs)) {
+            throw new Error('Stored paragraph index page order is invalid');
+        }
+        if (page.viewBox !== undefined && !isBounds(page.viewBox)) {
+            throw new Error('Stored paragraph index page geometry is invalid');
+        }
+        for (const paragraph of page.paragraphs) {
+            if (
+                !paragraph || typeof paragraph.segmentId !== 'string' || paragraph.segmentId.length === 0 ||
+                paragraph.page !== page.page || !Number.isInteger(paragraph.ordinal) ||
+                !isBounds(paragraph.bounds) || !Array.isArray(paragraph.lineBounds) ||
+                paragraph.lineBounds.length === 0 || !paragraph.lineBounds.every(isBounds) ||
+                typeof paragraph.text !== 'string'
+            ) {
+                throw new Error('Stored paragraph index contains an invalid segment');
+            }
+        }
+        return { page: page.page, ...(page.viewBox ? { viewBox: page.viewBox } : {}), paragraphs: page.paragraphs };
+    });
+
+    return {
+        schema: 'vault-pdf-paragraph-index/v1',
+        coordinateSpace: 'pdf-user-space-bottom-left',
+        segmentation: 'pdf-paragraph-v1',
+        canonicalization: 'canonical-v1',
+        pageCount: value.pageCount as number,
+        pages,
+    };
+};
+
+const unavailableParagraphEvidence = (
+    reason: string,
+): Pick<IDocumentVerifyResult, 'paragraphEvidenceUnavailableReason'> => ({ paragraphEvidenceUnavailableReason: reason });
+
 /**
- * Verifies a candidate file against the proof stored for one document version. Works whether or not
- * Redis/OpenBao are reachable: the trust chain checks against the pinned platform key, never a database
- * lookup, and key status is fetched only to report it — never to decide whether the proof is trusted.
- *
- * Byte evidence (verifyCandidate) is format-agnostic. Text evidence is inherently PDF-specific (the
- * profile is literally named vault-pdf-text-v1), so this module — the integration layer allowed to know
- * about formats — dispatches to core/pdfs directly for it, rather than pretending it is generic.
+ * Verifies bytes and, for paragraph-profile PDFs, authenticates the encrypted text index and returns
+ * paragraph changes with both original and candidate coordinates. OpenBao is needed only for detailed
+ * localization; if it is unavailable, byte verification still completes normally.
  */
 export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => ({
-    async verify(documentId: string, versionId: string, candidate: Buffer): Promise<IDocumentVerifyResult> {
+    async verify(documentId: string, versionId: string, candidate: Buffer, requestingUserId?: string): Promise<IDocumentVerifyResult> {
         const version = await deps.documentRepository.findVersionById(documentId, versionId);
         if (!version) throw new CustomError('Document version not found', StatusCodes.NOT_FOUND);
 
@@ -41,8 +104,6 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => ({
         const segmentIndex = await deps.proofRepository.findSegmentIndexByVersion(versionId);
         if (!proof || !segmentIndex) throw new CustomError('Proof not found for this version', StatusCodes.NOT_FOUND);
 
-        // verifyCandidate's keyStatus is 'active' | 'retired' | 'revoked' | undefined (it reports
-        // 'unknown' internally when omitted); there is no 'unknown' literal to pass in directly.
         let keyStatus: 'active' | 'retired' | 'revoked' | undefined;
         try {
             const bundle = await deps.keyService.getPublicKeyBundle(proof.manifest.key.keyId, proof.manifest.key.keyVersion);
@@ -64,28 +125,89 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => ({
             candidate: Readable.from([candidate]),
         });
 
-        if (proof.manifest.profile !== PDF_TEXT_PROFILE || !('textEvidence' in proof.manifest)) {
-            return { byteEvidence };
+        if (proof.manifest.profile === PDF_TEXT_PROFILE && 'textEvidence' in proof.manifest) {
+            if (!proof.textLeafHashes) {
+                Logger.error('Legacy text-profile proof is missing its stored page leaf hashes', { versionId });
+                return { byteEvidence };
+            }
+            const candidatePreflight = await runPdfPreflight(candidate, PreflightConfig);
+            if (!candidatePreflight.preflightPassed) return { byteEvidence };
+            return {
+                byteEvidence,
+                textEvidence: diffTextEvidence({
+                    signedRoot: proof.manifest.textEvidence.root,
+                    signedPageCount: proof.manifest.textEvidence.pageCount,
+                    storedLeafHashes: proof.textLeafHashes,
+                    candidatePages: candidatePreflight.pages,
+                }),
+            };
         }
-        if (!proof.textLeafHashes) {
-            Logger.error('Text-profile proof is missing its stored leaf hashes', { versionId });
+
+        if (proof.manifest.profile !== PDF_PARAGRAPH_PROFILE || !('textEvidence' in proof.manifest)) {
             return { byteEvidence };
         }
 
+        const signedText = proof.manifest.textEvidence;
         const candidatePreflight = await runPdfPreflight(candidate, PreflightConfig);
         if (!candidatePreflight.preflightPassed) {
-            // The candidate itself now fails preflight (e.g. became encrypted): the byte evidence above
-            // already shows it as modified; there is nothing further to say about its text.
-            return { byteEvidence };
+            return {
+                byteEvidence,
+                ...unavailableParagraphEvidence('The uploaded PDF could not be extracted for paragraph comparison'),
+            };
+        }
+        // Parser output is part of the signed extraction context. Refuse to manufacture a diff when
+        // the verifier runs a different pdfjs/pdf-lib/qpdf toolchain than the one that created the proof.
+        if (candidatePreflight.parser !== proof.manifest.preflight.parser) {
+            return {
+                byteEvidence,
+                ...unavailableParagraphEvidence('PDF extraction tool versions differ from the versions recorded in this proof'),
+            };
         }
 
-        const textEvidence = diffTextEvidence({
-            signedRoot: proof.manifest.textEvidence.root,
-            signedPageCount: proof.manifest.textEvidence.pageCount,
-            storedLeafHashes: proof.textLeafHashes,
-            candidatePages: candidatePreflight.pages,
+        const encryptedIndex = await deps.proofRepository.findEncryptedTextRecords(versionId);
+        if (!encryptedIndex) {
+            return { byteEvidence, ...unavailableParagraphEvidence('The encrypted original paragraph index is missing') };
+        }
+
+        let originalIndex: IParagraphIndex;
+        try {
+            const compressed = await deps.decryptTextIndex(encryptedIndex);
+            const expanded = await gunzipAsync(compressed, { maxOutputLength: MAX_DECOMPRESSED_INDEX_BYTES });
+            originalIndex = parseParagraphIndex(expanded);
+        } catch (error) {
+            Logger.warn('Could not read the encrypted paragraph index during verification', {
+                versionId,
+                error: error instanceof Error ? error.message : String(error),
+            });
+            return { byteEvidence, ...unavailableParagraphEvidence('The original paragraph index could not be decrypted or read') };
+        }
+
+        if (
+            originalIndex.pageCount !== signedText.pageCount ||
+            originalIndex.pages.reduce((sum, page) => sum + page.paragraphs.length, 0) !== signedText.segmentCount
+        ) {
+            return { byteEvidence, ...unavailableParagraphEvidence('The stored paragraph index does not match the signed page and paragraph counts') };
+        }
+
+        const paragraphEvidence = diffParagraphEvidence({
+            signedRoot: signedText.root,
+            signedPageCount: signedText.pageCount,
+            signedSegmentCount: signedText.segmentCount,
+            originalPages: originalIndex.pages,
+            candidatePages: candidatePreflight.pages.map(({ page, viewBox, paragraphs }) => ({ page, ...(viewBox ? { viewBox } : {}), paragraphs })),
         });
-        return { byteEvidence, textEvidence };
+
+        // Verification remains public, but paragraph text and word-level diffs are disclosed only to
+        // the document owner. Anonymous/third-party callers still receive precise highlight geometry.
+        if (requestingUserId !== version.ownerId) {
+            paragraphEvidence.changes = paragraphEvidence.changes.map((change) => ({
+                ...change,
+                ...(change.original ? { original: { ...change.original, text: undefined } } : {}),
+                ...(change.current ? { current: { ...change.current, text: undefined } } : {}),
+                words: undefined,
+            }));
+        }
+        return { byteEvidence, paragraphEvidence };
     },
 });
 

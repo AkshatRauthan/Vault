@@ -4,7 +4,7 @@ import { createPdfDocumentHandler } from '@core/pdf';
 
 import { KeyService } from '@vault/modules/keys';
 import { ProofRepository } from '@vault/modules/proof';
-import { OpenBaoKeyProvider } from '@vault/infra/openbao';
+import { OpenBaoKeyProvider, OpenBaoTextEncryption } from '@vault/infra/openbao';
 
 import { DocumentRepository } from './document.repository';
 import { createDocumentVerifyService } from './document-verify.service';
@@ -17,10 +17,12 @@ export const DocumentService = createDocumentService({
     signManifest: (keyId, keyVersion, data) => OpenBaoKeyProvider.signWithUserKey(keyId, keyVersion, data),
     proofRepository: ProofRepository,
     documentRepository: DocumentRepository,
+    encryptTextIndex: (plaintext) => OpenBaoTextEncryption.encrypt(plaintext),
 });
 
 export const DocumentVerifyService = createDocumentVerifyService({
     keyService: KeyService,
     proofRepository: ProofRepository,
     documentRepository: DocumentRepository,
+    decryptTextIndex: (ciphertext) => OpenBaoTextEncryption.decrypt(ciphertext),
 });

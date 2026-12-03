@@ -3,11 +3,14 @@ import {
     MANIFEST_SCHEMA,
     MERKLE_SPEC,
     PDF_TEXT_PROFILE,
+    PDF_PARAGRAPH_PROFILE,
+    PDF_PARAGRAPH_SEGMENTATION,
+    PDF_PARAGRAPH_CANONICALIZATION,
     SIGNING_ALGORITHM,
     STRICT_PROFILE,
     TEXT_NORMALIZATION_VERSION,
 } from './sign.constants';
-import { IManifest, IManifestInput, IPdfTextManifest, IPdfTextManifestInput, ISignedManifest } from './sign.types';
+import { IManifest, IManifestInput, IPdfTextManifest, IPdfTextManifestInput, IPdfParagraphManifest, IPdfParagraphManifestInput, ISignedManifest } from './sign.types';
 
 /** Assembles the manifest from a fingerprint. Nothing here depends on the document format. */
 export const buildManifest = (input: IManifestInput): IManifest => ({
@@ -53,3 +56,19 @@ export const manifestSigningBytes = (manifest: ISignedManifest): Buffer => canon
 
 /** The exact bytes the platform key signs for a key certificate. */
 export const certificateSigningBytes = (payload: object): Buffer => canonicalBytes(payload);
+/** vault-pdf-paragraph-v1: paragraph hashes and the exact segment algorithms are part of the signature. */
+export const buildPdfParagraphManifest = (input: IPdfParagraphManifestInput): IPdfParagraphManifest => {
+    const { profile: _profile, ...shared } = buildManifest(input);
+    return {
+        ...shared,
+        profile: PDF_PARAGRAPH_PROFILE,
+        textEvidence: {
+            spec: PDF_PARAGRAPH_PROFILE,
+            segmentation: PDF_PARAGRAPH_SEGMENTATION,
+            canonicalization: PDF_PARAGRAPH_CANONICALIZATION,
+            pageCount: input.textEvidence.pageCount,
+            segmentCount: input.textEvidence.segmentCount,
+            root: input.textEvidence.root,
+        },
+    };
+};

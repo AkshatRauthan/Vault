@@ -6,13 +6,13 @@ export interface IProofRecord {
     documentId: string;
     versionId: string;
     manifestCanonical: string;
-    /** The strict manifest, or a content-profile manifest that extends it (e.g. vault-pdf-text-v1). */
+    /** The strict manifest, or a content-profile manifest that extends it. */
     manifest: ISignedManifest;
     signature: string;
     certificate: IKeyCertificate;
     signedAt: Date;
     signedByUserId: string;
-    /** Page leaf hashes (hex) for vault-pdf-text-v1 proofs only. Undefined for vault-strict-v1. */
+    /** Page leaf hashes for legacy vault-pdf-text-v1 proofs. */
     textLeafHashes?: string[];
     createdAt: Date;
 }
@@ -27,8 +27,8 @@ export interface INewProofInput {
     signedByUserId: string;
     textLeafHashes?: string[];
     /**
-     * Encrypted, compressed page text records (for word-level diffs). Can be several MB, so it is
-     * deliberately NOT part of IProofRecord: normal reads exclude it. Fetch it with findEncryptedTextRecords.
+     * OpenBao-encrypted, gzip-compressed paragraph text and PDF line geometry for client-side diffs.
+     * Deliberately excluded from IProofRecord and normal Mongo reads; fetch via findEncryptedTextRecords.
      */
     encryptedTextRecords?: string;
 }

@@ -2,7 +2,7 @@ import { ED25519_PUBLIC_KEY_LENGTH, ED25519_SIGNATURE_LENGTH, verifyEd25519 } fr
 
 import { certificateSigningBytes, manifestSigningBytes } from './manifest';
 import { ICertificateCheck, IChainVerification, IKeyCertificate, IPinnedPlatformKey, IProof, ISignedManifest } from './sign.types';
-import { CERTIFICATE_PURPOSE, CERTIFICATE_SCHEMA, MANIFEST_SCHEMA, SIGNING_ALGORITHM, STRICT_PROFILE, PDF_TEXT_PROFILE, TEXT_NORMALIZATION_VERSION } from './sign.constants';
+import { CERTIFICATE_PURPOSE, CERTIFICATE_SCHEMA, MANIFEST_SCHEMA, SIGNING_ALGORITHM, STRICT_PROFILE, PDF_TEXT_PROFILE, TEXT_NORMALIZATION_VERSION, PDF_PARAGRAPH_PROFILE, PDF_PARAGRAPH_SEGMENTATION, PDF_PARAGRAPH_CANONICALIZATION } from './sign.constants';
 
 /**
  * Strict base64: standard alphabet with canonical padding and an exact decoded length.
@@ -23,6 +23,15 @@ const isSupportedManifest = (manifest: ISignedManifest): boolean => {
     if (manifest.profile === PDF_TEXT_PROFILE) {
         const text = manifest.textEvidence;
         return text?.spec === PDF_TEXT_PROFILE && text.normalization === TEXT_NORMALIZATION_VERSION;
+    }
+    if (manifest.profile === PDF_PARAGRAPH_PROFILE) {
+        const text = manifest.textEvidence;
+        return text?.spec === PDF_PARAGRAPH_PROFILE &&
+            text.segmentation === PDF_PARAGRAPH_SEGMENTATION &&
+            text.canonicalization === PDF_PARAGRAPH_CANONICALIZATION &&
+            Number.isInteger(text.pageCount) && text.pageCount > 0 &&
+            Number.isInteger(text.segmentCount) && text.segmentCount >= 0 &&
+            /^[0-9a-f]{64}$/.test(text.root);
     }
     return false;
 };

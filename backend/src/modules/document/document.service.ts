@@ -1,10 +1,13 @@
 import { uuidv7 } from 'uuidv7';
+import { gzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import { CustomError, Logger } from '@shared';
 import { StatusCodes } from 'http-status-codes';
 
 import {
     buildManifest,
-    buildPdfTextManifest,
+    buildPdfParagraphManifest,
+    PDF_PARAGRAPH_PROFILE,
     manifestSigningBytes,
     type IDocumentHandler,
     type IPreflightAcceptance,
@@ -45,6 +48,9 @@ export interface IUploadResult {
 }
 
 const PREFLIGHT_HEAD_BYTES = 4096;
+const MAX_PARAGRAPH_INDEX_JSON_BYTES = 64 * 1024 * 1024;
+const MAX_COMPRESSED_PARAGRAPH_INDEX_BYTES = 10 * 1024 * 1024;
+const gzipAsync = promisify(gzip);
 
 const rejection = (reason: IUploadRejection['reason'], detail?: string): IUploadRejection => ({
     accepted: false,
@@ -62,6 +68,8 @@ export interface IDocumentServiceDeps {
     signManifest: SignManifestFn;
     proofRepository: typeof ProofRepository;
     documentRepository: typeof DocumentRepository;
+    /** Transit encryption; plaintext paragraph indexes are never persisted to MongoDB. */
+    encryptTextIndex: (plaintext: Uint8Array) => Promise<string>;
 }
 
 /** Registers every supported format's handler. Adding XLSX/DOCX later means one more line here. */
@@ -72,7 +80,7 @@ export const createDefaultHandlerRegistry = (pdfHandler: IDocumentHandler): IDoc
 };
 
 export const createDocumentService = (deps: IDocumentServiceDeps) => {
-    const { registry, keyService, signManifest, proofRepository, documentRepository } = deps;
+    const { registry, keyService, signManifest, proofRepository, documentRepository, encryptTextIndex } = deps;
 
     const resolveOrCreateDocument = async (
         req: Pick<IUploadRequest, 'ownerId' | 'documentId' | 'displayName'>,
@@ -97,7 +105,7 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
         fingerprint: IFingerprintResult;
         acceptance: IPreflightAcceptance;
         keyCtx: IKeyContext;
-    }): Promise<{ proof: IProof; profile: string; downgraded: boolean; downgradeReason?: string; textLeafHashes?: string[] }> => {
+    }): Promise<{ proof: IProof; profile: string; downgraded: boolean; downgradeReason?: string }> => {
         const { documentId, versionId, fingerprint, acceptance, keyCtx } = params;
 
         const keyRecord = await keyService.getActiveSigningKey(keyCtx);
@@ -111,10 +119,17 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
             key: { keyId: keyRecord.keyId, keyVersion: keyRecord.keyVersion },
         };
 
+        if (acceptance.contentEvidence && acceptance.contentEvidence.profile !== PDF_PARAGRAPH_PROFILE) {
+            throw new CustomError('Unsupported PDF content-evidence profile', StatusCodes.SERVICE_UNAVAILABLE, false);
+        }
         const manifest = acceptance.contentEvidence
-            ? buildPdfTextManifest({
+            ? buildPdfParagraphManifest({
                 ...sharedInput,
-                textEvidence: { pageCount: acceptance.contentEvidence.unitCount, root: acceptance.contentEvidence.root },
+                textEvidence: {
+                    pageCount: acceptance.contentEvidence.unitCount,
+                    segmentCount: acceptance.contentEvidence.segmentCount ?? 0,
+                    root: acceptance.contentEvidence.root,
+                },
             })
             : buildManifest(sharedInput);
 
@@ -131,7 +146,6 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
             profile: manifest.profile,
             downgraded: !acceptance.contentEvidence,
             ...(acceptance.contentEvidenceUnavailableReason ? { downgradeReason: acceptance.contentEvidenceUnavailableReason } : {}),
-            ...(acceptance.contentEvidence ? { textLeafHashes: acceptance.contentEvidence.leafHashes } : {}),
         };
     };
 
@@ -139,7 +153,7 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
         /**
          * Upload + preflight + fingerprint + sign, as one request. Rejections (encrypted, malformed,
          * unsupported type, ...) persist nothing. A text-eligible document is signed under
-         * vault-pdf-text-v1; otherwise it is signed under vault-strict-v1 and the response says so
+         * vault-pdf-paragraph-v1; otherwise it is signed under vault-strict-v1 and the response says so
          * explicitly via `downgraded`/`downgradeReason` — never silently.
          */
         async upload(req: IUploadRequest): Promise<IUploadResult | IUploadRejection> {
@@ -151,14 +165,45 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
             const acceptance = await handler.preflight(req.fileBuffer);
             if (!acceptance.accepted) return rejection(acceptance.reason, acceptance.detail);
 
+            const fp = new ChunkFingerprinter();
+            fp.update(req.fileBuffer);
+            const fingerprint = fp.finalize();
+
+            // Encrypt the retained paragraph index before signing. If OpenBao is unavailable, do not
+            // create a paragraph proof whose localization index could not be stored for later verification.
+            let encryptedTextRecords: string | undefined;
+            if (acceptance.contentEvidence?.profile === PDF_PARAGRAPH_PROFILE) {
+                if (acceptance.contentEvidence.rawUnits === undefined) {
+                    throw new CustomError('Paragraph index is unavailable; document was not signed', StatusCodes.SERVICE_UNAVAILABLE, false);
+                }
+                try {
+                    const serializedIndex = Buffer.from(JSON.stringify(acceptance.contentEvidence.rawUnits), 'utf8');
+                    // Keep the stored and transmitted payload within the same decompression limit used by verification.
+                    if (serializedIndex.length > MAX_PARAGRAPH_INDEX_JSON_BYTES) {
+                        throw new CustomError('Paragraph index is too large to process safely', StatusCodes.PAYLOAD_TOO_LARGE, false);
+                    }
+                    const compressedIndex = await gzipAsync(serializedIndex);
+                    // MongoDB documents have a 16 MiB BSON limit. Keep the ciphertext safely below it
+                    // after Transit base64 expansion and the rest of the proof fields.
+                    if (compressedIndex.length > MAX_COMPRESSED_PARAGRAPH_INDEX_BYTES) {
+                        throw new CustomError('Paragraph index is too large to store safely', StatusCodes.PAYLOAD_TOO_LARGE, false);
+                    }
+                    encryptedTextRecords = await encryptTextIndex(compressedIndex);
+                } catch (error) {
+                    if (error instanceof CustomError) throw error;
+                    Logger.error('Could not protect the paragraph index with OpenBao; document was not signed', {
+                        error: error instanceof Error ? error.message : String(error),
+                    });
+                    throw new CustomError('Text index encryption service unavailable', StatusCodes.SERVICE_UNAVAILABLE, false);
+                }
+            }
+
+            // Resolve/create the document only after the index has been successfully encrypted, so an
+            // OpenBao outage cannot leave an empty document shell behind.
             const document = await resolveOrCreateDocument(req);
             const versionNumber = await documentRepository.nextVersionNumber(document.documentId);
             if (versionNumber === null) throw new CustomError('Document not found', StatusCodes.NOT_FOUND);
             const versionId = uuidv7();
-
-            const fp = new ChunkFingerprinter();
-            fp.update(req.fileBuffer);
-            const fingerprint = fp.finalize();
 
             const keyCtx: IKeyContext = { userId: req.ownerId, sessionId: req.sessionId, ip: req.ip, userAgent: req.userAgent };
             const signed = await buildAndSign({ documentId: document.documentId, versionId, fingerprint, acceptance, keyCtx });
@@ -171,7 +216,7 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
                 signature: signed.proof.signature,
                 certificate: signed.proof.certificate,
                 signedByUserId: req.ownerId,
-                ...(signed.textLeafHashes ? { textLeafHashes: signed.textLeafHashes } : {}),
+                ...(encryptedTextRecords ? { encryptedTextRecords } : {}),
             } satisfies INewProofInput);
 
             await proofRepository.insertSegmentIndex({

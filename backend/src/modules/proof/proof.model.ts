@@ -27,7 +27,7 @@ const proofSchema = new Schema<IProofDoc>(
 		certificate: { type: Schema.Types.Mixed, required: true, immutable: true },
 		signedByUserId: { type: String, required: true, immutable: true },
 		textLeafHashes: { type: [String], immutable: true },
-		// Large (ciphertext of compressed page text). select: false keeps it out of every normal read.
+		// Large (ciphertext of the compressed paragraph text/geometry index). select: false keeps it out of normal reads.
 		encryptedTextRecords: { type: String, immutable: true, select: false },
 	},
 	{ timestamps: { createdAt: true, updatedAt: false }, versionKey: false, id: false },

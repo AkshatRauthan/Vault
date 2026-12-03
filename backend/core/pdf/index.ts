@@ -18,8 +18,17 @@ export type {
     IPreflightLimits,
     IPreflightTools,
     ITextRecord,
+    ITextLine,
+    IParagraphSegment,
+    IParagraphIndex,
+    PdfBounds,
     PageTextOutcome,
     PreflightRejectionReason,
     IPdfWorkerOutput,
     IPdfWorkerSuccess,
 } from './pdf.types';
+export { buildParagraphTree, hashParagraphLeaf, paragraphRootFromLeafHashes, canonicalizeParagraphText, PDF_PARAGRAPH_PROFILE, PDF_PARAGRAPH_SEGMENTATION, PDF_PARAGRAPH_CANONICALIZATION } from './pdf.paragraph-tree';
+export type { IParagraphTree } from './pdf.paragraph-tree';
+export { diffParagraphEvidence } from './pdf.paragraph-diff';
+export type { IParagraphEvidenceDiff, IParagraphEvidenceDiffInput, IParagraphChange, IParagraphSnapshot, IParagraphDisplaySnapshot, ParagraphChangeStatus, IParagraphWordDiffPart } from './pdf.paragraph-diff';
+export { toParagraphIndex } from './pdf.text';

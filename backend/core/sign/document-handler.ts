@@ -5,18 +5,22 @@
  * Adding a format means adding a handler; nothing in core/crypto or core/sign changes.
  */
 
-/** Content evidence beyond raw bytes (for PDFs: the text-evidence tree of vault-pdf-text-v1). */
+/** Content evidence beyond raw bytes (for PDFs: the text-evidence tree of vault-pdf-paragraph-v1). */
 export interface IContentEvidence {
 	/** The profile this evidence belongs to, e.g. "vault-pdf-text-v1". */
 	profile: string;
 	normalization: string;
-	/** Number of leaves (pages, for a PDF). */
+	/** Number of pages represented by the evidence. */
 	unitCount: number;
+	/** Number of paragraph leaves, when this handler uses paragraph-level evidence. */
+	segmentCount?: number;
+	segmentation?: string;
+	canonicalization?: string;
 	root: string;
-	/** Leaf hashes in order (hex). Stored with the proof so a changed unit can be located later. */
+	/** Leaf hashes in order (hex); retained where a profile stores them directly (legacy page-text evidence). */
 	leafHashes: string[];
 	/**
-	 * The raw per-unit content (e.g. a PDF's IPageTextResult[]), opaque here since core/sign stays
+	 * The raw per-unit content (e.g. a PDF's paragraph index), opaque here since core/sign stays
 	 * format-agnostic. Only present when the caller wants to retain it (e.g. to encrypt and store for
 	 * a later word-level diff); handlers populate it but core/sign never looks inside it.
 	 */

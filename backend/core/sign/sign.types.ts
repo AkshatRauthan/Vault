@@ -5,6 +5,9 @@ import {
     MANIFEST_SCHEMA,
     MERKLE_SPEC,
     PDF_TEXT_PROFILE,
+    PDF_PARAGRAPH_PROFILE,
+    PDF_PARAGRAPH_SEGMENTATION,
+    PDF_PARAGRAPH_CANONICALIZATION,
     SIGNING_ALGORITHM,
     STRICT_PROFILE,
     TEXT_NORMALIZATION_VERSION,
@@ -42,16 +45,34 @@ export interface IPdfTextManifest extends Omit<IManifest, 'profile'> {
         spec: typeof PDF_TEXT_PROFILE;
         normalization: typeof TEXT_NORMALIZATION_VERSION;
         pageCount: number;
-        /** Text-evidence root (hex). Independent of merkle.root. */
+        /** Legacy page-level text-evidence root (hex). Independent of merkle.root. */
+        root: string;
+    };
+}
+
+/** New paragraph-level PDF profile. Its algorithms are explicit signed metadata, not server defaults. */
+export interface IPdfParagraphManifest extends Omit<IManifest, 'profile'> {
+    profile: typeof PDF_PARAGRAPH_PROFILE;
+    textEvidence: {
+        spec: typeof PDF_PARAGRAPH_PROFILE;
+        segmentation: typeof PDF_PARAGRAPH_SEGMENTATION;
+        canonicalization: typeof PDF_PARAGRAPH_CANONICALIZATION;
+        pageCount: number;
+        segmentCount: number;
+        /** Merkle root over paragraph leaves, each leaf committing to its segment ID and coordinates. */
         root: string;
     };
 }
 
 /** Every manifest shape a proof can carry. */
-export type ISignedManifest = IManifest | IPdfTextManifest;
+export type ISignedManifest = IManifest | IPdfTextManifest | IPdfParagraphManifest;
 
 export interface IPdfTextManifestInput extends IManifestInput {
     textEvidence: { pageCount: number; root: string };
+}
+
+export interface IPdfParagraphManifestInput extends IManifestInput {
+    textEvidence: { pageCount: number; segmentCount: number; root: string };
 }
 
 export interface IManifestInput {

@@ -1,6 +1,7 @@
-import { PDF_MAGIC, PDF_TEXT_PROFILE, PREFLIGHT_POLICY, TEXT_NORMALIZATION_VERSION } from './pdf.constants';
+import { PDF_MAGIC, PREFLIGHT_POLICY } from './pdf.constants';
 import { isTextProfileEligible, runPdfPreflight } from './pdf.handler';
-import { buildTextTree } from './pdf.text-tree';
+import { buildParagraphTree, PDF_PARAGRAPH_PROFILE, PDF_PARAGRAPH_SEGMENTATION, PDF_PARAGRAPH_CANONICALIZATION } from './pdf.paragraph-tree';
+import { toParagraphIndex } from './pdf.text';
 import type { IDocumentHandler } from '@core/sign/document-handler';
 import type { IPreflightLimits } from './pdf.types';
 
@@ -8,7 +9,7 @@ const MEDIA_TYPE = 'application/pdf';
 
 /**
  * The PDF implementation of IDocumentHandler: runs the full preflight and, when every page extracted
- * cleanly, offers text evidence (vault-pdf-text-v1). Otherwise the document is still acceptable for
+ * cleanly, offers paragraph-level text evidence (vault-pdf-paragraph-v1). Otherwise the document is still acceptable for
  * strict-only signing, and the reason is returned so the caller can tell the user instead of downgrading silently.
  */
 export const createPdfDocumentHandler = (limits: IPreflightLimits): IDocumentHandler => ({
@@ -27,18 +28,20 @@ export const createPdfDocumentHandler = (limits: IPreflightLimits): IDocumentHan
             return { ...base, contentEvidenceUnavailableReason: 'Text could not be extracted from one or more pages' };
         }
 
-        const tree = buildTextTree(outcome.pages);
+        const tree = buildParagraphTree(outcome.pages);
         return {
             ...base,
             contentEvidence: {
-                profile: PDF_TEXT_PROFILE,
-                normalization: TEXT_NORMALIZATION_VERSION,
+                profile: PDF_PARAGRAPH_PROFILE,
+                normalization: PDF_PARAGRAPH_CANONICALIZATION,
+                segmentation: PDF_PARAGRAPH_SEGMENTATION,
+                canonicalization: PDF_PARAGRAPH_CANONICALIZATION,
                 unitCount: tree.pageCount,
+                segmentCount: tree.segmentCount,
                 root: tree.root,
                 leafHashes: tree.leafHashes,
-                // Raw pages, so the caller can encrypt-and-store them for a later word-level diff.
-                // core/sign never inspects this; only PDF-aware callers (document.service.ts) cast it back.
-                rawUnits: outcome.pages,
+                // Compact page/paragraph text and line geometry is encrypted by document.service.ts.
+                rawUnits: toParagraphIndex(outcome.pages),
             },
         };
     },
