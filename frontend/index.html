@@ -3,9 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0b1020" />
-    <meta name="description" content="Vault — verifiable document signing and integrity checks." />
-    <title>Vault — Document integrity</title>
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem('vault-theme');
+          var meta = document.querySelector('meta[name="color-scheme"]');
+          if (stored === 'light' || stored === 'dark') {
+            if (meta) meta.content = stored;
+            document.documentElement.dataset.theme = stored;
+          } else {
+            if (meta) meta.content = 'light dark';
+            document.documentElement.dataset.theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <meta name="description" content="Vault makes document authenticity inspectable with cryptographic signatures and paragraph-level verification." />
+    <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg" />
+    <title>Vault — Document integrity, made inspectable</title>
   </head>
   <body>
     <div id="root"></div>

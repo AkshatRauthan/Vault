@@ -21,6 +21,15 @@ const toProofRecord = (doc: ReturnType<typeof ProofModel.prototype.toObject>): I
 	};
 };
 
+const toBuffer = (value: unknown): Buffer => {
+	if (Buffer.isBuffer(value)) return value;
+	if (value && typeof value === 'object' && 'buffer' in value && Buffer.isBuffer((value as { buffer: unknown }).buffer)) {
+		return Buffer.from((value as { buffer: Buffer }).buffer);
+	}
+	if (value instanceof Uint8Array) return Buffer.from(value);
+	return Buffer.alloc(0);
+};
+
 const toSegmentRecord = (doc: ReturnType<typeof SegmentIndexModel.prototype.toObject>): ISegmentIndexRecord => {
 	const o = doc as unknown as ISegmentIndexRecord & { _id: string };
 	return {
@@ -30,7 +39,7 @@ const toSegmentRecord = (doc: ReturnType<typeof SegmentIndexModel.prototype.toOb
 		chunkCount: o.chunkCount,
 		chunkSize: o.chunkSize,
 		fileSize: o.fileSize,
-		leaves: o.leaves,
+		leaves: toBuffer(o.leaves),
 		createdAt: o.createdAt,
 	};
 };

@@ -11,6 +11,8 @@ export interface IKeyVersionDoc {
     keyId: string;
     userId: string;
     keyVersion: number;
+    name?: string;
+    tags?: string[];
     publicKey: string;
     status: KeyStatus;
     certificate: IKeyCertificate;
@@ -30,6 +32,8 @@ const keyVersionSchema = new Schema<IKeyVersionDoc>(
         keyId: { type: String, required: true, immutable: true },
         userId: { type: String, required: true, immutable: true },
         keyVersion: { type: Number, required: true, min: 1, immutable: true },
+        name: { type: String, trim: true, maxlength: 80 },
+        tags: { type: [String], default: undefined },
         publicKey: { type: String, required: true, immutable: true },
         certificate: { type: Schema.Types.Mixed, required: true, immutable: true },
 
@@ -44,11 +48,11 @@ const keyVersionSchema = new Schema<IKeyVersionDoc>(
 // A version number is used once per key.
 keyVersionSchema.index({ keyId: 1, keyVersion: 1 }, { unique: true });
 
-// At most one active version per user. This index is what makes concurrent
-// first-key creation and concurrent rotation safe.
+// At most one active version per (userId, keyId), allowing multiple active keys per user
+// while keeping concurrent rotation/revocation of the same key safe.
 keyVersionSchema.index(
-    { userId: 1 },
-    { unique: true, partialFilterExpression: { status: 'active' }, name: 'one_active_key_per_user' },
+    { userId: 1, keyId: 1 },
+    { unique: true, partialFilterExpression: { status: 'active' }, name: 'one_active_version_per_key' },
 );
 
 // "My keys", newest first.

@@ -14,9 +14,11 @@ import { DocumentRepository } from './document.repository';
 import { DocumentService, DocumentVerifyService } from './document.instance';
 import {
     documentParamsSchema,
+    updateLabelsBodySchema,
     uploadBodySchema,
     versionParamsSchema,
     type DocumentParams,
+    type UpdateLabelsBody,
     type UploadBody,
     type VersionParams,
 } from './document.schema';
@@ -55,7 +57,7 @@ const fileUpload = multer({
     limits: { fileSize: PreflightConfig.maxFileSizeBytes },
 }).single('file');
 
-export const DocumentController = {
+export const DocumentController: Record<string, RequestHandler> = {
     /** Parses the multipart body before DocumentController.upload runs. */
     uploadMiddleware: fileUpload as RequestHandler,
 
@@ -72,6 +74,8 @@ export const DocumentController = {
             fileBuffer: req.file.buffer,
             ...(body.displayName ? { displayName: body.displayName } : {}),
             ...(body.documentId ? { documentId: body.documentId } : {}),
+            ...(body.labels ? { labels: body.labels } : {}),
+            ...(body.keyId ? { keyId: body.keyId } : {}),
         });
 
         // A rejection is not a server error: the request was well-formed, the document just can't be
@@ -92,6 +96,19 @@ export const DocumentController = {
         }
         const versions = await DocumentRepository.listVersionsByDocument(documentId);
         res.status(StatusCodes.OK).json({ versions });
+    }),
+
+    updateLabels: handle(async (req, res) => {
+        const { documentId, versionId } = parse(versionParamsSchema, req.params) as VersionParams;
+        const { labels } = parse(updateLabelsBodySchema, req.body) as UpdateLabelsBody;
+        const version = await DocumentRepository.updateVersionLabels(
+            documentId,
+            versionId,
+            session(req).data.userId,
+            labels,
+        );
+        if (!version) throw new CustomError('Document version not found', StatusCodes.NOT_FOUND);
+        res.status(StatusCodes.OK).json({ version });
     }),
 
     /**

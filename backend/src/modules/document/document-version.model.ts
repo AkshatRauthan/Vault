@@ -15,6 +15,7 @@ interface IDocumentVersionDoc {
     proofId: string;
     storageAvailable: boolean;
     storagePath?: string;
+    labels: string[];
     createdAt: Date;
 }
 
@@ -35,6 +36,7 @@ const documentVersionSchema = new Schema<IDocumentVersionDoc>(
         // Not immutable: storageAvailable can flip to false later if the object is deleted under retention.
         storageAvailable: { type: Boolean, required: true, default: true },
         storagePath: { type: String },
+        labels: { type: [String], default: [] },
     },
     { timestamps: { createdAt: true, updatedAt: false }, versionKey: false, id: false },
 );

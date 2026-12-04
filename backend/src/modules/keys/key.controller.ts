@@ -4,7 +4,14 @@ import { Request, RequestHandler, Response } from 'express';
 import { IKeyContext } from './key.types';
 import { KeyService } from './key.instance';
 import { ISessionContext } from '../session';
-import { PublicKeyParams, RevokeBody } from './key.schema';
+import {
+    CreateKeyBody,
+    KeyIdParams,
+    PublicKeyParams,
+    RevokeBody,
+    RotateBody,
+    UpdateKeyBody,
+} from './key.schema';
 
 type AsyncHandler = (req: Request, res: Response) => Promise<void>;
 
@@ -27,15 +34,35 @@ const keyContext = (req: Request): IKeyContext => {
 };
 
 export const KeyController: Record<string, RequestHandler> = {
+    create: handle(async (req, res) => {
+        const { name, tags } = req.body as CreateKeyBody;
+        const key = await KeyService.createKey(keyContext(req), {
+            ...(name ? { name } : {}),
+            ...(tags ? { tags } : {}),
+        });
+        res.status(StatusCodes.CREATED).json({ key });
+    }),
+
+    updateMetadata: handle(async (req, res) => {
+        const { keyId } = req.params as KeyIdParams;
+        const { name, tags } = req.body as UpdateKeyBody;
+        const key = await KeyService.updateKeyMetadata(keyContext(req), keyId, {
+            ...(name !== undefined ? { name } : {}),
+            ...(tags !== undefined ? { tags } : {}),
+        });
+        res.status(StatusCodes.OK).json({ key });
+    }),
+
     /** 201 when this call created the user's first key, 200 for a normal rotation. */
     rotate: handle(async (req, res) => {
-        const { key, created } = await KeyService.rotateKey(keyContext(req));
+        const { keyId } = (req.body ?? {}) as RotateBody;
+        const { key, created } = await KeyService.rotateKey(keyContext(req), keyId);
         res.status(created ? StatusCodes.CREATED : StatusCodes.OK).json({ key });
     }),
 
     revoke: handle(async (req, res) => {
-        const { reason } = req.body as RevokeBody;
-        const result = await KeyService.revokeActiveKey(keyContext(req), reason);
+        const { reason, keyId } = req.body as RevokeBody;
+        const result = await KeyService.revokeActiveKey(keyContext(req), reason, keyId);
         res.status(StatusCodes.OK).json(result);
     }),
 

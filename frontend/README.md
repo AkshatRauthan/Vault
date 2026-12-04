@@ -1,45 +1,62 @@
-# Vault Frontend
+# Vault frontend
 
-React + TypeScript + Vite frontend for the Vault document-signing API. This is a separate frontend project; it does not modify the backend.
+React + TypeScript frontend for the Vault PDF document-integrity backend. The interface follows the Vault **Signal** design guide and `src/styles/vault-signal-tokens.css` is the source of truth for design tokens.
 
 ## Requirements
 
-- Node.js 20+ (the backend is currently being used with Node 22)
-- pnpm
-- Vault backend running with MongoDB, Redis, OpenBao, and Supabase configured
+- Node.js 20.19+ (Node 22 recommended)
+- npm 10+
+- Vault backend available at `http://127.0.0.1:3300` for local development
 
-## Run locally
+## Install and develop
 
-1. Copy `.env.example` to `.env`.
-2. Ensure `VITE_BACKEND_URL` matches the backend's `PORT` in `backend/.env`. The example uses `http://127.0.0.1:7860`; change it to `http://127.0.0.1:7001` if you're using the backend's default port.
-3. Install and start:
+```bash
+npm install
+cp .env.example .env
+npm run dev
+```
 
-   ```bash
-   pnpm install
-   pnpm dev
-   ```
+Open `http://localhost:5173`. The Vite development proxy forwards `/api/*` to `VITE_DEV_API_TARGET`.
 
-4. Open <http://127.0.0.1:5173>.
+## Production build and start
 
-Vite proxies `/api` to the backend so cookies and CSRF requests use the same browser origin during local development. Do not expose backend secrets in frontend environment variables.
+```bash
+npm run build
+npm run start
+```
 
-## Implemented screens
+`npm run build` type-checks the TypeScript application and writes the static production bundle to `build/`. `npm run start` serves **that `build/` directory** using the included Node static server, including SPA route fallback for URLs such as `/app/settings/sessions`.
 
-- Sign in and registration, including handle availability.
-- Dashboard and paginated document library.
-- PDF upload with preflight result, explicit `vault-strict-v1` vs `vault-pdf-text-v1` selection, and password reauthentication before signing.
-- Document details, version history, verified downloads, and signed manifest/proof view.
-- Candidate PDF verification with separate proof-chain, byte-integrity, and text-evidence results.
-- Account sessions, key versions, key rotation/revocation, profile update, and password change.
+Default production static server address: `http://localhost:4173`. Set `HOST` and `PORT` to override it.
 
-## API assumptions
+> `npm run start` serves the frontend bundle only. The Vault API backend must run separately.
 
-The frontend follows `docs/api/documents-v1.md` from the supplied backend baseline. PDF upload and candidate verification use raw `application/pdf` request bodies, not multipart form data. Authenticated cookies are HTTP-only; CSRF tokens are held in memory and refreshed through `/api/v1/auth/me` after page reload.
+## Environment variables
 
-For a separate frontend origin in production, configure backend CORS to allow the frontend origin, credentials, and the `X-CSRF-Token` and `X-Document-Name` request headers. The development proxy avoids that cross-origin requirement locally.
+Development:
 
-## Limitations / notes
+```env
+VITE_API_BASE_URL=
+VITE_DEV_API_TARGET=http://127.0.0.1:3300
+VITE_MAX_UPLOAD_BYTES=50000000
+```
 
-- The verification picker initially lists the latest signed version for each document; use a document's detail page to inspect older versions. (A direct deep link to an older version should be supported where provided.)
-- The dashboard summary counts signed/pending/text-ready versions among the latest 20 returned items; the total document card uses backend pagination metadata.
-- Visual-only PDF changes are outside the current text-evidence profile's guarantees; the UI states this explicitly.
+Production: set `VITE_API_BASE_URL` to the backend origin **including `/api/v1` before running `npm run build`**. Optionally set `VITE_HEALTH_URL` to the backend's `/api/health` endpoint.
+
+## Screens and API coverage
+
+- `docs/SCREEN-INVENTORY.md` lists all 15 mandatory product screens and the additional `/verify` lookup utility route.
+- `docs/API-INTEGRATION.md` maps all 22 exposed endpoints across Health, Auth, Users, Documents and Keys to the frontend screens and documents cookie sessions, CSRF and fresh-password flows.
+- `docs/DESIGN-GUIDE.md` contains the Signal frontend rules.
+
+## Authentication model
+
+The backend uses signed, opaque HttpOnly session cookies, not JWTs. The frontend uses `credentials: include`, restores sessions with `GET /auth/me`, keeps the CSRF token in memory, and sends `X-CSRF-Token` on mutating requests. Sessions are refreshed when the tab becomes visible or regains focus. The Active Sessions screen calls `GET /auth/sessions`, displays current and remote sessions, and revokes a remote session with its opaque `ref`; it never receives raw session IDs. Security Settings calls `/auth/change-password` and `/auth/logout-all`. Sensitive signing and key operations use `/auth/reauth` when the server requires fresh authentication.
+
+## Important scope limits
+
+The current backend has no password-reset, email-verification, email/tag-edit, document-delete, sharing/team or non-PDF signing endpoints. The frontend intentionally does not simulate those features.
+
+## Backend CORS requirement
+
+For credentialed browser requests, the backend must allow the CSRF header and an explicit frontend origin. Apply the exact patch in `docs/BACKEND-CORS-PATCH.md`. Do not use `CORS_ORIGINS=*` with `credentials: true`. OpenBao remains server-to-server; no browser CORS change is needed.

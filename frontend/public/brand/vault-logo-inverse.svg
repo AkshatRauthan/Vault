@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 270 72" role="img" aria-labelledby="title desc">
+  <title id="title">Vault</title>
+  <desc id="desc">Vault inverse wordmark with a folded-ribbon document mark.</desc>
+  <g transform="translate(0 0) scale(.75)">
+    <path fill="#E6E3DB" d="M12 12h23l14 14-11 11-9-9h-5v18l24 24-8 8-28-28z"/>
+    <path fill="#A5A198" d="M84 12H61L47 26l11 11 9-9h5v18L48 70l8 8 28-28z"/>
+    <path fill="#171715" d="m48 38 10 10-10 10-10-10z"/>
+  </g>
+  <text x="88" y="48" fill="#E6E3DB" font-family="Geist, system-ui, sans-serif" font-size="35" font-weight="650" letter-spacing="-0.8">Vault</text>
+</svg>

@@ -34,6 +34,12 @@ documentRouter.get(
     DocumentController.download
 );
 
+documentRouter.patch(
+    '/:documentId/versions/:versionId/labels',
+    requireSession,
+    DocumentController.updateLabels
+);
+
 // Public: a proof must be inspectable and verifiable by anyone holding it, without a Vault account.
 documentRouter.get(
     '/:documentId/versions/:versionId/proof',

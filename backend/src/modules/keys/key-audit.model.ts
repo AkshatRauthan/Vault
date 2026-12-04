@@ -27,7 +27,7 @@ const keyAuditSchema = new Schema<IKeyAuditDoc>(
         userId: { type: String, required: true, immutable: true },
         keyId: { type: String, required: true, immutable: true },
         keyVersion: { type: Number, required: true, immutable: true },
-        action: { type: String, enum: ['key.created', 'key.rotated', 'key.revoked'], required: true, immutable: true },
+        action: { type: String, enum: ['key.created', 'key.rotated', 'key.revoked', 'key.updated'], required: true, immutable: true },
         reason: { type: String, enum: ['suspected_compromise', 'other'], immutable: true },
         newKeyVersion: { type: Number, immutable: true },
         sessionRef: { type: String, required: true, immutable: true },

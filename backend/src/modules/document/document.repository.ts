@@ -31,6 +31,7 @@ const toVersionRecord = (doc: IDocumentVersionDoc): IDocumentVersionRecord => ({
     proofId: doc.proofId,
     storageAvailable: doc.storageAvailable,
     ...(doc.storagePath ? { storagePath: doc.storagePath } : {}),
+    labels: Array.isArray(doc.labels) ? doc.labels : [],
     createdAt: doc.createdAt,
 });
 
@@ -93,6 +94,20 @@ export const DocumentRepository = {
 
     async findVersionByProofId(proofId: string): Promise<IDocumentVersionRecord | null> {
         const doc = await DocumentVersionModel.findOne({ proofId }).exec();
+        return doc ? toVersionRecord(doc.toObject()) : null;
+    },
+
+    async updateVersionLabels(
+        documentId: string,
+        versionId: string,
+        ownerId: string,
+        labels: string[],
+    ): Promise<IDocumentVersionRecord | null> {
+        const doc = await DocumentVersionModel.findOneAndUpdate(
+            { _id: versionId, documentId, ownerId },
+            { $set: { labels } },
+            { new: true },
+        ).exec();
         return doc ? toVersionRecord(doc.toObject()) : null;
     },
 };

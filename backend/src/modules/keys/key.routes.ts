@@ -4,7 +4,14 @@ import { validate, keyManagementRateLimit } from '@shared';
 
 import { KeyController } from './key.controller';
 import { requireFreshAuth, requireSession } from '../session';
-import { publicKeyParamsSchema, revokeBodySchema } from './key.schema';
+import {
+    createKeyBodySchema,
+    keyIdParamsSchema,
+    publicKeyParamsSchema,
+    revokeBodySchema,
+    rotateBodySchema,
+    updateKeyBodySchema,
+} from './key.schema';
 
 export const keyRouter: Router = Router();
 
@@ -22,12 +29,29 @@ keyRouter.get(
 	KeyController.listMine
 );
 
+keyRouter.patch(
+	'/:keyId',
+	requireSession,
+	validate({ params: keyIdParamsSchema, body: updateKeyBodySchema }),
+	KeyController.updateMetadata,
+);
+
 // Sensitive: also need a recent password confirmation (step-up)
+keyRouter.post(
+	'/',
+	keyManagementRateLimit,
+	requireSession,
+	requireFreshAuth(),
+	validate({ body: createKeyBodySchema }),
+	KeyController.create,
+);
+
 keyRouter.post(
 	'/rotate',
 	keyManagementRateLimit,
 	requireSession,
 	requireFreshAuth(),
+	validate({ body: rotateBodySchema }),
 	KeyController.rotate
 );
 

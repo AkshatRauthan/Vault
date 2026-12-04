@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-labelledby="title desc">
+  <title id="title">Vault mark</title>
+  <desc id="desc">Two folded document ribbons meet at a central proof node, forming a V.</desc>
+  <path fill="#DCD8CE" d="M12 12h23l14 14-11 11-9-9h-5v18l24 24-8 8-28-28z"/>
+  <path fill="#8E897E" d="M84 12H61L47 26l11 11 9-9h5v18L48 70l8 8 28-28z"/>
+  <path fill="#FAF8F5" d="m48 38 10 10-10 10-10-10z"/>
+</svg>

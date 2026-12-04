@@ -2,11 +2,11 @@ import { IKeyCertificate } from '@core/sign';
 
 export type KeyStatus = 'active' | 'retired' | 'revoked';
 export type RevokeReason = 'suspected_compromise' | 'other';
-export type KeyAuditAction = 'key.created' | 'key.rotated' | 'key.revoked';
+export type KeyAuditAction = 'key.created' | 'key.rotated' | 'key.revoked' | 'key.updated';
 
 /**
- * One row per (key, version). A user has one key (keyId) that gains versions on rotation;
- * at most one version per user is active. Old versions are never deleted: old proofs need
+ * One row per (key, version). A user can have multiple signing keys (keyId), each with
+ * at most one active version at a time. Old versions are never deleted: old proofs need
  * their public key and certificate to keep verifying.
  */
 export interface IKeyVersionRecord {
@@ -14,6 +14,8 @@ export interface IKeyVersionRecord {
     keyId: string;
     userId: string;
     keyVersion: number;
+    name?: string;
+    tags?: string[];
     /** Base64 of the raw 32-byte Ed25519 public key. */
     publicKey: string;
     status: KeyStatus;
@@ -28,6 +30,8 @@ export interface INewKeyVersion {
     keyId: string;
     userId: string;
     keyVersion: number;
+    name?: string;
+    tags?: string[];
     publicKey: string;
     certificate: IKeyCertificate;
 }
@@ -55,12 +59,19 @@ export interface IKeyAuditInput {
 
 /** Storage the service needs. The Mongoose implementation is key.repository.ts. */
 export interface IKeyRepository {
-    findActiveByUser(userId: string): Promise<IKeyVersionRecord | null>;
+    findActiveByUser(userId: string, keyId?: string): Promise<IKeyVersionRecord | null>;
+    listActiveByUser(userId: string): Promise<IKeyVersionRecord[]>;
     findVersion(keyId: string, keyVersion: number): Promise<IKeyVersionRecord | null>;
     /** Newest first. */
     listByUser(userId: string): Promise<IKeyVersionRecord[]>;
     /** Inserts a new ACTIVE version. Returns null if it violates a uniqueness rule (a concurrent request won). */
     insertVersion(input: INewKeyVersion): Promise<IKeyVersionRecord | null>;
+    /** Updates custom name and/or tags across all versions of a user's key. Returns the active version (or latest) if found. */
+    updateKeyMetadata(
+        userId: string,
+        keyId: string,
+        metadata: { name?: string; tags?: string[] },
+    ): Promise<IKeyVersionRecord | null>;
     /** Moves an ACTIVE version to retired or revoked. Returns null if it is no longer active. */
     transitionFromActive(
         keyVersionId: string,
@@ -76,6 +87,8 @@ export interface IKeyRepository {
 export interface IKeyVersionView {
     keyId: string;
     keyVersion: number;
+    name?: string;
+    tags?: string[];
     status: KeyStatus;
     publicKey: string;
     createdAt: Date;

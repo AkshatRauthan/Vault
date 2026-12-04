@@ -1,49 +1,52 @@
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
-import { AuthProvider, useAuth } from './context/AuthContext';
-import { AppShell, PageNotFound } from './components/AppShell';
-import { ToastHost } from './components/ToastHost';
-import { LoadingBlock } from './components/Feedback';
-import { AuthPage } from './pages/AuthPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { DocumentsPage } from './pages/DocumentsPage';
-import { UploadPage } from './pages/UploadPage';
-import { DocumentDetailPage } from './pages/DocumentDetailPage';
-import { VerifyPage } from './pages/VerifyPage';
-import { SecurityPage } from './pages/SecurityPage';
-import { SettingsPage } from './pages/SettingsPage';
-
-function RequireAuth() {
-  const { user, loading } = useAuth();
-  const location = useLocation();
-  if (loading) return <div className="app-loading-screen"><LoadingBlock label="Restoring secure session…" /></div>;
-  if (!user) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
-  return <Outlet />;
-}
-
-function AuthRoutes() {
-  return <BrowserRouter>
-    <AuthProvider>
-      <Routes>
-        <Route path="/login" element={<AuthPage mode="login" />} />
-        <Route path="/register" element={<AuthPage mode="register" />} />
-        <Route element={<RequireAuth />}>
-          <Route element={<AppShell />}>
-            <Route index element={<DashboardPage />} />
-            <Route path="documents" element={<DocumentsPage />} />
-            <Route path="documents/:documentId" element={<DocumentDetailPage />} />
-            <Route path="upload" element={<UploadPage />} />
-            <Route path="verify" element={<VerifyPage />} />
-            <Route path="security" element={<SecurityPage />} />
-            <Route path="settings" element={<SettingsPage />} />
-            <Route path="*" element={<PageNotFound />} />
-          </Route>
-        </Route>
-      </Routes>
-      <ToastHost />
-    </AuthProvider>
-  </BrowserRouter>;
-}
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider } from './auth/AuthContext';
+import { ThemeProvider } from './theme/ThemeContext';
+import { ToastProvider } from './components/ToastContext';
+import { AppShell, ProtectedRoute } from './components/Layouts';
+import {
+  DashboardPage,
+  DocumentsPage,
+  UploadPage,
+  DocumentDetailPage,
+  VersionDetailPage,
+  KeysPage,
+  ProfilePage,
+  SecurityPage,
+  SessionsPage,
+} from './pages/WorkspacePages';
+import { LandingPage, LoginPage, RegisterPage, VerifyLookupPage, ProofPage } from './pages/PublicPages';
+import { VerifyPage, VerifyResultsPage } from './pages/VerificationPages';
+import { NotFoundPage } from './pages/NotFoundPage';
 
 export default function App() {
-  return <AuthRoutes />;
+  return (
+    <ThemeProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <Routes>
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/verify" element={<VerifyLookupPage />} />
+            <Route path="/verify/:documentId/:versionId" element={<VerifyPage />} />
+            <Route path="/verify/:documentId/:versionId/results" element={<VerifyResultsPage />} />
+            <Route path="/proof/:documentId/:versionId" element={<ProofPage />} />
+            <Route path="/app" element={<ProtectedRoute><AppShell /></ProtectedRoute>}>
+              <Route index element={<DashboardPage />} />
+              <Route path="documents" element={<DocumentsPage />} />
+              <Route path="documents/new" element={<UploadPage />} />
+              <Route path="documents/:documentId" element={<DocumentDetailPage />} />
+              <Route path="documents/:documentId/versions/:versionId" element={<VersionDetailPage />} />
+              <Route path="settings/keys" element={<KeysPage />} />
+              <Route path="settings/profile" element={<ProfilePage />} />
+              <Route path="settings/security" element={<SecurityPage />} />
+              <Route path="settings/sessions" element={<SessionsPage />} />
+            </Route>
+            <Route path="/dashboard" element={<Navigate to="/app" replace />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </AuthProvider>
+      </ToastProvider>
+    </ThemeProvider>
+  );
 }

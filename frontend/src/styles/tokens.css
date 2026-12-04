@@ -1,0 +1,89 @@
+/* Vault design tokens — technical editorial, proof-first */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:ital,wdth,wght@0,75..100,400..700;1,75..100,400..700&display=swap');
+
+:root {
+  color-scheme: light;
+  --vault-font-ui: 'Instrument Sans', 'Segoe UI', sans-serif;
+  --vault-font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  --vault-paper: #F3F6F6;
+  --vault-surface: #FFFFFF;
+  --vault-surface-raised: #FAFCFC;
+  --vault-surface-muted: #E8EEF0;
+  --vault-ink: #183548;
+  --vault-ink-strong: #102631;
+  --vault-ink-muted: #5D7079;
+  --vault-line: #D5E0E3;
+  --vault-line-strong: #B9C9CE;
+
+  --vault-copper: #B96F48;
+  --vault-copper-soft: #D9A27F;
+  --vault-blue: #2D6684;
+  --vault-blue-hover: #214F68;
+  --vault-success: #176B5D;
+  --vault-warning: #875815;
+  --vault-danger: #A53F42;
+
+  --vault-radius-control: 6px;
+  --vault-radius-surface: 10px;
+  --vault-radius-feature: 16px;
+  --vault-shadow-menu: 0 12px 36px rgb(16 38 49 / 12%);
+  --vault-shadow-dialog: 0 24px 80px rgb(16 38 49 / 18%);
+
+  --vault-space-1: 4px;
+  --vault-space-2: 8px;
+  --vault-space-3: 12px;
+  --vault-space-4: 16px;
+  --vault-space-5: 20px;
+  --vault-space-6: 24px;
+  --vault-space-8: 32px;
+  --vault-space-10: 40px;
+  --vault-space-12: 48px;
+  --vault-space-16: 64px;
+
+  --vault-motion-fast: 140ms;
+  --vault-motion-ui: 180ms;
+  --vault-motion-panel: 240ms;
+  --vault-ease-standard: cubic-bezier(.2, .75, .25, 1);
+  --vault-ease-enter: cubic-bezier(.16, 1, .3, 1);
+  --vault-ease-exit: cubic-bezier(.4, 0, 1, 1);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --vault-paper: #0F202A;
+  --vault-surface: #162D38;
+  --vault-surface-raised: #1B3541;
+  --vault-surface-muted: #203D49;
+  --vault-ink: #EAF1F2;
+  --vault-ink-strong: #F7FAFA;
+  --vault-ink-muted: #A8BBC1;
+  --vault-line: #2D4B57;
+  --vault-line-strong: #45636D;
+  --vault-copper: #D18B61;
+  --vault-copper-soft: #E1AD8A;
+  --vault-blue: #79B5D1;
+  --vault-blue-hover: #A0CBE0;
+  --vault-success: #70C4AD;
+  --vault-warning: #E6B76F;
+  --vault-danger: #EB8988;
+  --vault-shadow-menu: 0 12px 36px rgb(0 0 0 / 28%);
+  --vault-shadow-dialog: 0 24px 80px rgb(0 0 0 / 42%);
+}
+
+html { font-family: var(--vault-font-ui); background: var(--vault-paper); color: var(--vault-ink); }
+code, pre, .vault-digest, .vault-key-id { font-family: var(--vault-font-mono); }
+
+:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--vault-blue) 82%, white);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

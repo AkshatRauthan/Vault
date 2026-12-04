@@ -30,6 +30,8 @@ const errorMessage = (error: unknown): string => (error instanceof Error ? error
 const toView = (record: IKeyVersionRecord): IKeyVersionView => ({
     keyId: record.keyId,
     keyVersion: record.keyVersion,
+    ...(record.name ? { name: record.name } : {}),
+    ...(record.tags?.length ? { tags: record.tags } : {}),
     status: record.status,
     publicKey: record.publicKey,
     createdAt: record.createdAt,
@@ -102,12 +104,15 @@ export const createKeyService = (deps: IKeyServiceDeps) => {
             }),
         );
 
+    const MAX_ACTIVE_KEYS_PER_USER = 25;
+
     /**
-     * First key for a user: a new key in the backend, its certificate, then the record.
-     * If two requests race, the unique "one active key per user" index lets exactly one insert
-     * win; the loser returns the winner's key and leaves one unused (harmless) backend key.
+     * Creates a brand-new signing key (keyId) in the backend, certifies it, and inserts its v1 record.
      */
-    const createFirstKey = async (ctx: IKeyContext): Promise<IKeyVersionRecord> => {
+    const createNewKey = async (
+        ctx: IKeyContext,
+        options?: { name?: string; tags?: string[] },
+    ): Promise<IKeyVersionRecord> => {
         const keyId = newId();
         const key = await callProvider('ensureUserKey', () => provider.ensureUserKey(keyId));
         const version = latestVersionOf(key);
@@ -117,19 +122,13 @@ export const createKeyService = (deps: IKeyServiceDeps) => {
             keyId,
             userId: ctx.userId,
             keyVersion: version.version,
+            ...(options?.name ? { name: options.name } : {}),
+            ...(options?.tags?.length ? { tags: options.tags } : {}),
             publicKey: version.publicKey,
             certificate,
         });
 
         if (!inserted) {
-            const winner = await repository.findActiveByUser(ctx.userId);
-            if (winner) {
-                Logger.warn('Concurrent first-key creation; one unused backend key left behind', {
-                    userId: ctx.userId,
-                    unusedKeyId: keyId,
-                });
-                return winner;
-            }
             throw new CustomError('Could not create the signing key; try again', StatusCodes.CONFLICT);
         }
 
@@ -182,6 +181,8 @@ export const createKeyService = (deps: IKeyServiceDeps) => {
                 keyId: active.keyId,
                 userId: ctx.userId,
                 keyVersion: version.version,
+                ...(active.name ? { name: active.name } : {}),
+                ...(active.tags?.length ? { tags: active.tags } : {}),
                 publicKey: version.publicKey,
                 certificate,
             });
@@ -210,26 +211,70 @@ export const createKeyService = (deps: IKeyServiceDeps) => {
     };
 
     return {
-        /** The user's active signing key (with its certificate), created on first use. For the sign module. */
-        async getActiveSigningKey(ctx: IKeyContext): Promise<IKeyVersionRecord> {
-            return (await repository.findActiveByUser(ctx.userId)) ?? (await createFirstKey(ctx));
+        /**
+         * Returns the requested active signing key (or the most recent active key if keyId is omitted).
+         * When no keyId is specified and the user has no active keys yet, creates a default first key.
+         */
+        async getActiveSigningKey(ctx: IKeyContext, keyId?: string): Promise<IKeyVersionRecord> {
+            if (keyId) {
+                const selected = await repository.findActiveByUser(ctx.userId, keyId);
+                if (!selected) {
+                    throw new CustomError('Selected signing key is not active or not found', StatusCodes.BAD_REQUEST);
+                }
+                return selected;
+            }
+            return (await repository.findActiveByUser(ctx.userId)) ?? (await createNewKey(ctx, { name: 'Default signing key' }));
         },
 
-        /** Rotates the user's key. With no key yet, this creates the first one (created: true). */
-        async rotateKey(ctx: IKeyContext): Promise<{ key: IKeyVersionView; created: boolean }> {
-            const active = await repository.findActiveByUser(ctx.userId);
-            if (!active) return { key: toView(await createFirstKey(ctx)), created: true };
+        /** Creates a brand-new active signing key with optional custom name and tags. */
+        async createKey(
+            ctx: IKeyContext,
+            options?: { name?: string; tags?: string[] },
+        ): Promise<IKeyVersionView> {
+            const activeKeys = await repository.listActiveByUser(ctx.userId);
+            if (activeKeys.length >= MAX_ACTIVE_KEYS_PER_USER) {
+                throw new CustomError(
+                    `Maximum of ${MAX_ACTIVE_KEYS_PER_USER} active signing keys reached`,
+                    StatusCodes.BAD_REQUEST,
+                );
+            }
+            const created = await createNewKey(ctx, options);
+            return toView(created);
+        },
+
+        /** Updates custom name and/or tags on a user's key. */
+        async updateKeyMetadata(
+            ctx: IKeyContext,
+            keyId: string,
+            metadata: { name?: string; tags?: string[] },
+        ): Promise<IKeyVersionView> {
+            const updated = await repository.updateKeyMetadata(ctx.userId, keyId, metadata);
+            if (!updated) {
+                throw new CustomError('Signing key not found', StatusCodes.NOT_FOUND);
+            }
+            await audit(ctx, { keyId, keyVersion: updated.keyVersion, action: 'key.updated' });
+            return toView(updated);
+        },
+
+        /** Rotates the specified (or latest active) key. With no key yet and no keyId, creates the first one. */
+        async rotateKey(ctx: IKeyContext, keyId?: string): Promise<{ key: IKeyVersionView; created: boolean }> {
+            const active = await repository.findActiveByUser(ctx.userId, keyId);
+            if (!active) {
+                if (keyId) throw new CustomError('Signing key not found or not active', StatusCodes.NOT_FOUND);
+                return { key: toView(await createNewKey(ctx, { name: 'Default signing key' })), created: true };
+            }
 
             const { created } = await replaceActiveVersion(ctx, active, 'rotate');
             return { key: toView(created), created: false };
         },
 
-        /** Revokes the active version and immediately replaces it, so signing keeps working. */
+        /** Revokes the specified (or latest active) key version and immediately replaces it, so signing keeps working. */
         async revokeActiveKey(
             ctx: IKeyContext,
             reason: RevokeReason,
+            keyId?: string,
         ): Promise<{ revoked: IKeyVersionView; active: IKeyVersionView }> {
-            const active = await repository.findActiveByUser(ctx.userId);
+            const active = await repository.findActiveByUser(ctx.userId, keyId);
             if (!active) throw new CustomError('No signing key to revoke', StatusCodes.NOT_FOUND);
 
             const { old, created } = await replaceActiveVersion(ctx, active, 'revoke', reason);

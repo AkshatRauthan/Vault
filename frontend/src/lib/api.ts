@@ -1,203 +1,308 @@
-import type {
-  DocumentDetailsResponse,
-  DocumentListResponse,
-  DocumentProfile,
-  KeyVersionView,
-  PublicUser,
-  SessionView,
-  SignedProofResponse,
-  UploadResponse,
-  VerifyResponse,
-} from './types';
+export interface PublicUser {
+  userId: string;
+  email: string;
+  tag: string;
+  name: string;
+  isVerified: boolean;
+  createdAt: string;
+}
 
-const configuredBase = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '');
-const API_BASE = configuredBase || '/api';
-const V1 = `${API_BASE}/v1`;
+export interface VaultDocument {
+  documentId: string;
+  ownerId: string;
+  displayName: string;
+  latestVersionNumber: number;
+  latestVersionId: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
-let csrfToken: string | undefined;
+export interface DocumentVersion {
+  versionId: string;
+  documentId: string;
+  versionNumber: number;
+  ownerId: string;
+  mediaType: string;
+  sizeBytes: number;
+  sha256: string;
+  profile: string;
+  profileDowngraded: boolean;
+  downgradeReason?: string;
+  proofId: string;
+  storageAvailable: boolean;
+  labels?: string[];
+  createdAt: string;
+}
 
-export function setCsrfToken(token?: string) {
-  csrfToken = token || undefined;
+export interface KeyVersion {
+  keyId: string;
+  keyVersion: number;
+  name?: string;
+  tags?: string[];
+  status: 'active' | 'retired' | 'revoked';
+  publicKey: string;
+  createdAt: string;
+  retiredAt?: string;
+  revokedAt?: string;
+  revokeReason?: string;
+}
+
+export interface ActiveSession {
+  ref: string;
+  createdAt: number;
+  expiresAt: number;
+  remember: boolean;
+  ip: string;
+  userAgent: string;
+  suspicious: boolean;
+  current: boolean;
+}
+
+export interface VerificationResult {
+  byteEvidence: {
+    certificateValid: boolean;
+    signerBinding: boolean;
+    signatureValid: boolean;
+    keyStatus: 'active' | 'retired' | 'revoked' | 'unknown';
+    indexTrusted: boolean;
+    byteIdentical: boolean;
+    sizeMatches?: boolean;
+    originalSize?: number;
+    candidateSize?: number;
+    firstDifferingChunk: number | null;
+    differingChunks: Array<{
+      index: number;
+      original: { from: number; to: number } | null;
+      candidate: { from: number; to: number } | null;
+    }>;
+    reasons: string[];
+    localization: string;
+  };
+  paragraphEvidence?: {
+    indexTrusted: boolean;
+    rootMatches: boolean;
+    pageCountMatches: boolean;
+    segmentCountMatches: boolean;
+    originalPageCount: number;
+    candidatePageCount: number;
+    originalSegmentCount: number;
+    candidateSegmentCount: number;
+    coordinateSpace: string;
+    changes: ParagraphChange[];
+    reasons?: string[];
+  };
+  paragraphEvidenceUnavailableReason?: string;
+  /** Legacy vault-pdf-text-v1 proof comparison, before paragraph-level geometry was introduced. */
+  textEvidence?: {
+    indexTrusted: boolean;
+    rootMatches: boolean;
+    pageCountMatches: boolean;
+    originalPageCount: number;
+    candidatePageCount: number;
+    differingPages: number[];
+    unextractablePages: number[];
+    reasons: string[];
+  };
+}
+
+export interface ParagraphSnapshot {
+  segmentId?: string;
+  page: number;
+  ordinal?: number;
+  bounds?: [number, number, number, number];
+  lineBounds?: [number, number, number, number][];
+  viewBox?: [number, number, number, number];
+  text?: string;
+}
+
+export interface ParagraphChange {
+  status: 'added' | 'removed' | 'modified' | 'moved';
+  segmentId?: string;
+  page?: number;
+  original?: ParagraphSnapshot;
+  current?: ParagraphSnapshot;
+  words?: Array<{ status: 'unchanged' | 'added' | 'removed'; text: string }>;
+}
+
+export interface ProofBundle {
+  manifest: Record<string, any>;
+  signature: string;
+  certificate: Record<string, any>;
 }
 
 export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
+  status: number;
+  body: any;
 
-  constructor(message: string, status: number, body?: unknown) {
-    super(message);
+  constructor(status: number, body: any, fallback = 'The request could not be completed.') {
+    super(body?.message || body?.detail || fallback);
     this.name = 'ApiError';
     this.status = status;
     this.body = body;
   }
 }
 
-function getMessage(body: unknown, fallback: string): string {
-  if (typeof body === 'object' && body !== null && 'message' in body) {
-    const value = (body as { message?: unknown }).message;
-    if (typeof value === 'string' && value.length > 0) return value;
-  }
-  return fallback;
+const configuredBase = import.meta.env.VITE_API_BASE_URL?.trim();
+export const API_BASE = (configuredBase || '/api/v1').replace(/\/$/, '');
+export const HEALTH_URL = import.meta.env.VITE_HEALTH_URL?.trim() || `${API_BASE.replace(/\/api\/v1$/, '')}/api/health`;
+export const MAX_UPLOAD_BYTES = Number(import.meta.env.VITE_MAX_UPLOAD_BYTES || 50_000_000);
+
+let csrfToken: string | null = null;
+let sessionExpiredHandler: (() => void) | null = null;
+export const registerSessionExpiredHandler = (handler: () => void) => {
+  sessionExpiredHandler = handler;
+  return () => { if (sessionExpiredHandler === handler) sessionExpiredHandler = null; };
+};
+export const setCsrfToken = (token: string | null) => { csrfToken = token; };
+export const getCsrfToken = () => csrfToken;
+
+const unsafeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+type RequestOptions = Omit<RequestInit, 'body'> & { body?: BodyInit | object | null; skipCsrf?: boolean };
+
+async function hydrateCsrfToken(force = false): Promise<void> {
+  if (csrfToken && !force) return;
+  try {
+    // GET is intentionally used here: it is safe and returns the token bound to the
+    // session cookie currently held by this browser tab (which may have rotated elsewhere).
+    const response = await fetch(`${API_BASE}/auth/me`, { credentials: 'include', cache: 'no-store' });
+    if (!response.ok) {
+      if (response.status === 401) setCsrfToken(null);
+      return;
+    }
+    const data = await response.json().catch(() => null);
+    if (typeof data?.csrfToken === 'string' && data.csrfToken) setCsrfToken(data.csrfToken);
+  } catch { /* The original request will provide the actionable network error. */ }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const method = (init.method || 'GET').toUpperCase();
-  const headers = new Headers(init.headers);
-  const hasJsonBody = typeof init.body === 'string' && !headers.has('Content-Type');
-  if (hasJsonBody) headers.set('Content-Type', 'application/json');
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrfToken && !headers.has('X-CSRF-Token')) {
+async function readResponse(response: Response): Promise<any> {
+  if (response.status === 204) return undefined;
+  const contentType = response.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) return response.json().catch(() => null);
+  if (contentType.includes('application/pdf') || contentType.includes('application/octet-stream')) return response.blob();
+  return response.text().catch(() => '');
+}
+
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
+  if (unsafeMethods.has(method) && !csrfToken && path !== '/auth/me') await hydrateCsrfToken();
+  const headers = new Headers(options.headers || {});
+  const body = options.body;
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+  const isBlob = typeof Blob !== 'undefined' && body instanceof Blob;
+  const isString = typeof body === 'string';
+
+  if (body != null && !isForm && !isBlob && !isString && !(body instanceof URLSearchParams)) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (unsafeMethods.has(method) && csrfToken && !options.skipCsrf) {
     headers.set('X-CSRF-Token', csrfToken);
   }
 
-  let response: Response;
-  try {
-    response = await fetch(`${V1}${path}`, {
-      ...init,
-      method,
-      headers,
-      credentials: 'include',
-    });
-  } catch {
-    throw new ApiError('Could not reach Vault API. Check that the backend is running and the frontend proxy is configured.', 0);
+  let payload: BodyInit | undefined;
+  if (body == null) payload = undefined;
+  else if (isForm || isBlob || isString || body instanceof URLSearchParams) payload = body as BodyInit;
+  else payload = JSON.stringify(body);
+
+  const { skipCsrf: _skipCsrf, ...fetchOptions } = options;
+  const perform = () => fetch(`${API_BASE}${path}`, {
+    ...fetchOptions,
+    method,
+    headers,
+    body: payload,
+    credentials: 'include',
+  });
+
+  let response = await perform();
+  let data = await readResponse(response);
+
+  // Cookies are shared between tabs, but in-memory CSRF values are not. If another
+  // tab re-authenticates, refresh the token and replay the rejected request once.
+  if (
+    response.status === 403 && unsafeMethods.has(method) && !options.skipCsrf &&
+    /invalid csrf token/i.test(String(data?.message || data?.detail || ''))
+  ) {
+    const previousToken = csrfToken;
+    await hydrateCsrfToken(true);
+    if (csrfToken && csrfToken !== previousToken) {
+      headers.set('X-CSRF-Token', csrfToken);
+      response = await perform();
+      data = await readResponse(response);
+    }
+  }
+
+  if (data && typeof data === 'object' && typeof data.csrfToken === 'string') {
+    setCsrfToken(data.csrfToken);
   }
 
   if (response.status === 204) return undefined as T;
-
-  const contentType = response.headers.get('content-type') || '';
-  let body: unknown;
-  if (contentType.includes('application/json')) {
-    try {
-      body = await response.json();
-    } catch {
-      body = undefined;
-    }
-  } else if (response.ok && (contentType.includes('application/pdf') || contentType.includes('application/octet-stream'))) {
-    body = await response.blob();
-  } else {
-    body = await response.text().catch(() => '');
+  if (path !== '/auth/me' && response.status === 401 && /authentication required|session expired/i.test(String(data?.message || data?.detail || ''))) {
+    // AuthContext owns /auth/me race handling. Let it compare its operation token so
+    // a late startup 401 cannot invalidate a login that has just succeeded.
+    sessionExpiredHandler?.();
   }
-
-  if (typeof body === 'object' && body !== null && 'csrfToken' in body) {
-    const token = (body as { csrfToken?: unknown }).csrfToken;
-    if (typeof token === 'string') setCsrfToken(token);
-  }
-
-  if (!response.ok) {
-    if (response.status === 401 && !/\/auth\/(login|register|reauth|change-password)$/.test(path)) {
-      window.dispatchEvent(new CustomEvent('vault:unauthorized'));
-    }
-    throw new ApiError(getMessage(body, `Request failed (${response.status})`), response.status, body);
-  }
-  return body as T;
+  if (!response.ok) throw new ApiError(response.status, data);
+  return data as T;
 }
 
-function json(body: unknown): string {
-  return JSON.stringify(body);
+async function requestHealth<T>(): Promise<T> {
+  const response = await fetch(HEALTH_URL, { credentials: 'include', cache: 'no-store' });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(response.status, data, 'Health check failed.');
+  return data as T;
 }
 
 export const api = {
+  health: requestHealth,
   auth: {
-    async me() {
-      return request<{ user: PublicUser; csrfToken: string }>('/auth/me');
-    },
-    async login(input: { identifier: string; password: string; remember: boolean }) {
-      return request<{ user: PublicUser; csrfToken: string }>('/auth/login', { method: 'POST', body: json(input) });
-    },
-    async register(input: { name: string; tag: string; email: string; password: string }) {
-      return request<{ user: PublicUser; csrfToken: string }>('/auth/register', { method: 'POST', body: json(input) });
-    },
-    logout() {
-      return request<void>('/auth/logout', { method: 'POST' });
-    },
-    logoutAll() {
-      return request<void>('/auth/logout-all', { method: 'POST' });
-    },
-    async reauth(password: string) {
-      return request<{ csrfToken: string }>('/auth/reauth', { method: 'POST', body: json({ password }) });
-    },
-    async changePassword(currentPassword: string, newPassword: string) {
-      return request<{ csrfToken: string }>('/auth/change-password', {
-        method: 'POST',
-        body: json({ currentPassword, newPassword }),
-      });
-    },
-    async sessions() {
-      return request<{ sessions: SessionView[] }>('/auth/sessions');
-    },
-    revokeSession(ref: string) {
-      return request<void>(`/auth/sessions/${encodeURIComponent(ref)}`, { method: 'DELETE' });
-    },
+    register: (body: { name: string; tag: string; email: string; password: string }) =>
+      request<{ user: PublicUser; csrfToken: string }>('/auth/register', { method: 'POST', body }),
+    login: (body: { identifier: string; password: string; remember: boolean }) =>
+      request<{ user: PublicUser; csrfToken: string }>('/auth/login', { method: 'POST', body }),
+    logout: () => request<void>('/auth/logout', { method: 'POST' }),
+    logoutAll: () => request<void>('/auth/logout-all', { method: 'POST' }),
+    reauth: (password: string) => request<{ csrfToken: string }>('/auth/reauth', { method: 'POST', body: { password } }),
+    changePassword: (currentPassword: string, newPassword: string) =>
+      request<{ csrfToken: string }>('/auth/change-password', { method: 'POST', body: { currentPassword, newPassword } }),
+    me: () => request<{ user: PublicUser; csrfToken: string }>('/auth/me'),
+    sessions: () => request<{ sessions: ActiveSession[] }>('/auth/sessions'),
+    revokeSession: (ref: string) => request<void>(`/auth/sessions/${encodeURIComponent(ref)}`, { method: 'DELETE' }),
   },
   users: {
-    async tagAvailability(tag: string) {
-      const params = new URLSearchParams({ tag });
-      return request<{ available: boolean }>(`/users/tag-availability?${params.toString()}`);
-    },
-    async updateName(name: string) {
-      return request<{ user: PublicUser }>('/users/me', { method: 'PATCH', body: json({ name }) });
-    },
+    tagAvailability: (tag: string) => request<{ available: boolean }>(`/users/tag-availability?tag=${encodeURIComponent(tag)}`),
+    updateMe: (name: string) => request<{ user: PublicUser }>('/users/me', { method: 'PATCH', body: { name } }),
   },
   documents: {
-    list(page = 1, limit = 20) {
-      const params = new URLSearchParams({ page: String(page), limit: String(limit) });
-      return request<DocumentListResponse>(`/documents?${params.toString()}`);
-    },
-    details(documentId: string) {
-      return request<DocumentDetailsResponse>(`/documents/${encodeURIComponent(documentId)}`);
-    },
-    upload(file: File, name: string) {
-      if ([...name].some((character) => character.codePointAt(0)! > 0xff)) {
-        throw new ApiError('This API version cannot transmit document names containing non-Latin-1 characters in the name header. Use a compatible name for now; Unicode header support needs a backend API change.', 400);
-      }
-      return request<UploadResponse>('/documents', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/pdf',
-          'X-Document-Name': name,
-        },
-        body: file,
-      });
-    },
-    sign(documentId: string, versionId: string, profile: DocumentProfile) {
-      return request<SignedProofResponse>(
-        `/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/sign`,
-        { method: 'POST', body: json({ profile }) },
-      );
-    },
-    verify(documentId: string, versionId: string, file: File) {
-      return request<VerifyResponse>(
-        `/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/verify`,
-        { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: file },
-      );
-    },
-    proof(documentId: string, versionId: string) {
-      return request<SignedProofResponse>(
-        `/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/proof`,
-      );
-    },
-    async download(documentId: string, versionId: string, fileName: string) {
-      const blob = await request<Blob>(
-        `/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/download`,
-      );
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    },
+    list: () => request<{ documents: VaultDocument[] }>('/documents'),
+    versions: (documentId: string) => request<{ versions: DocumentVersion[] }>(`/documents/${encodeURIComponent(documentId)}/versions`),
+    upload: (form: FormData) => request<any>('/documents', { method: 'POST', body: form }),
+    proof: (documentId: string, versionId: string) => request<ProofBundle>(`/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/proof`),
+    verify: (documentId: string, versionId: string, form: FormData) => request<VerificationResult>(`/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/verify`, { method: 'POST', body: form }),
+    download: (documentId: string, versionId: string) =>
+      request<Blob>(`/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/download`),
+    updateVersionLabels: (documentId: string, versionId: string, labels: string[]) =>
+      request<{ version: DocumentVersion }>(
+        `/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/labels`,
+        { method: 'PATCH', body: { labels } },
+      ),
   },
   keys: {
-    async mine() {
-      return request<{ keys: KeyVersionView[] }>('/keys/me');
-    },
-    rotate() {
-      return request<{ key: KeyVersionView }>('/keys/rotate', { method: 'POST' });
-    },
-    revoke(reason: 'suspected_compromise' | 'other') {
-      return request<{ revoked: KeyVersionView; active: KeyVersionView }>('/keys/revoke', { method: 'POST', body: json({ reason }) });
-    },
+    mine: () => request<{ keys: KeyVersion[] }>('/keys/me'),
+    create: (input: { name?: string; tags?: string[] }) =>
+      request<{ key: KeyVersion }>('/keys', { method: 'POST', body: input }),
+    update: (keyId: string, input: { name?: string; tags?: string[] }) =>
+      request<{ key: KeyVersion }>(`/keys/${encodeURIComponent(keyId)}`, { method: 'PATCH', body: input }),
+    rotate: (keyId?: string) =>
+      request<{ key: KeyVersion; created?: boolean }>('/keys/rotate', {
+        method: 'POST',
+        body: keyId ? { keyId } : {},
+      }),
+    revoke: (reason: 'suspected_compromise' | 'other', keyId?: string) =>
+      request<{ revoked: KeyVersion; active: KeyVersion }>('/keys/revoke', {
+        method: 'POST',
+        body: keyId ? { reason, keyId } : { reason },
+      }),
+    public: (keyId: string, keyVersion: number) =>
+      request<any>(`/keys/${encodeURIComponent(keyId)}/versions/${keyVersion}/public`),
   },
 };

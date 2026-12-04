@@ -10,9 +10,15 @@ import { CustomError } from '../errors';
  * multiplied by the instance count.
  */
 
+const isLocalOrDev = (): boolean => {
+    const env = (process.env.NODE_ENV ?? 'development').toLowerCase();
+    return env === 'development' || env === 'local' || env === 'test';
+};
+
 const commonOptions = {
     standardHeaders: true,
     legacyHeaders: false,
+    skip: () => isLocalOrDev(),
     // IPv6-safe key: groups by subnet instead of the full address, so one IPv6 client can't sidestep
     // the limit by cycling through addresses within its own allocated block. ipKeyGenerator takes the
     // IP itself (not the request), so it has to be wrapped rather than passed directly.

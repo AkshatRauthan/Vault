@@ -19,6 +19,7 @@ export interface IDocumentVersionRecord {
     /** False if the original bytes could not be stored or are no longer available. Verification never depends on this. */
     storageAvailable: boolean;
     storagePath?: string;
+    labels: string[];
     createdAt: Date;
 }
 
@@ -36,6 +37,7 @@ export interface INewDocumentVersionInput {
     proofId: string;
     storageAvailable: boolean;
     storagePath?: string;
+    labels?: string[];
 }
 
 export interface IDocumentRecord {

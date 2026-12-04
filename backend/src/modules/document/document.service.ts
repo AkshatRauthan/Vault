@@ -37,6 +37,10 @@ export interface IUploadRequest {
     displayName?: string;
     /** Present when uploading a new version of an existing document the caller already owns. */
     documentId?: string;
+    /** Optional custom labels/tags to distinguish this version. */
+    labels?: string[];
+    /** Optional signing key ID; defaults to the user's most recent active key. */
+    keyId?: string;
 }
 
 export interface IUploadResult {
@@ -105,10 +109,11 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
         fingerprint: IFingerprintResult;
         acceptance: IPreflightAcceptance;
         keyCtx: IKeyContext;
+        keyId?: string;
     }): Promise<{ proof: IProof; profile: string; downgraded: boolean; downgradeReason?: string }> => {
-        const { documentId, versionId, fingerprint, acceptance, keyCtx } = params;
+        const { documentId, versionId, fingerprint, acceptance, keyCtx, keyId } = params;
 
-        const keyRecord = await keyService.getActiveSigningKey(keyCtx);
+        const keyRecord = await keyService.getActiveSigningKey(keyCtx, keyId);
         const sharedInput = {
             documentId,
             versionId,
@@ -180,13 +185,13 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
                     const serializedIndex = Buffer.from(JSON.stringify(acceptance.contentEvidence.rawUnits), 'utf8');
                     // Keep the stored and transmitted payload within the same decompression limit used by verification.
                     if (serializedIndex.length > MAX_PARAGRAPH_INDEX_JSON_BYTES) {
-                        throw new CustomError('Paragraph index is too large to process safely', StatusCodes.PAYLOAD_TOO_LARGE, false);
+                        throw new CustomError('Paragraph index is too large to process safely', StatusCodes.REQUEST_TOO_LONG, false);
                     }
                     const compressedIndex = await gzipAsync(serializedIndex);
                     // MongoDB documents have a 16 MiB BSON limit. Keep the ciphertext safely below it
                     // after Transit base64 expansion and the rest of the proof fields.
                     if (compressedIndex.length > MAX_COMPRESSED_PARAGRAPH_INDEX_BYTES) {
-                        throw new CustomError('Paragraph index is too large to store safely', StatusCodes.PAYLOAD_TOO_LARGE, false);
+                        throw new CustomError('Paragraph index is too large to store safely', StatusCodes.REQUEST_TOO_LONG, false);
                     }
                     encryptedTextRecords = await encryptTextIndex(compressedIndex);
                 } catch (error) {
@@ -206,7 +211,14 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
             const versionId = uuidv7();
 
             const keyCtx: IKeyContext = { userId: req.ownerId, sessionId: req.sessionId, ip: req.ip, userAgent: req.userAgent };
-            const signed = await buildAndSign({ documentId: document.documentId, versionId, fingerprint, acceptance, keyCtx });
+            const signed = await buildAndSign({
+                documentId: document.documentId,
+                versionId,
+                fingerprint,
+                acceptance,
+                keyCtx,
+                ...(req.keyId ? { keyId: req.keyId } : {}),
+            });
 
             const proof = await proofRepository.insertProof({
                 documentId: document.documentId,
@@ -261,6 +273,7 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
                 proofId: proof.proofId,
                 storageAvailable,
                 ...(storagePath ? { storagePath } : {}),
+                labels: req.labels ?? [],
             });
 
             await documentRepository.advanceLatestVersion(document.documentId, versionNumber, versionId);

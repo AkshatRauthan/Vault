@@ -1,0 +1,83 @@
+:root {
+  color-scheme: light dark;
+  --bg: #F6F5F0;
+  --pan: #FCFBF8;
+  --sunk: #ECE9E0;
+  --hover: #E5E1D6;
+  --ink: #1D1C19;
+  --mut: #625F57;
+  --line: #DFDBD0;
+  --line-strong: #C9C4B6;
+  --ctl: #8B867D;
+  --on: #FCFBF8;
+  --ok: #166544;
+  --okbg: #E5F1EA;
+  --danger: #A63329;
+  --danger-bg: #F6E5E3;
+  --warn: #8B5B14;
+  --warn-bg: #F5ECD8;
+  --info: #255C7A;
+  --info-bg: #E6EFF5;
+  --highlight-add: rgba(22, 101, 68, 0.16);
+  --highlight-add-line: rgba(22, 101, 68, 0.78);
+  --highlight-change: rgba(158, 92, 24, 0.18);
+  --highlight-change-line: rgba(158, 92, 24, 0.80);
+  --shadow-sm: 0 1px 2px rgba(29, 28, 25, 0.05);
+  --shadow-md: 0 8px 24px rgba(29, 28, 25, 0.08);
+  --shadow-lg: 0 20px 56px rgba(29, 28, 25, 0.14);
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.875rem;
+  --space-4: clamp(1rem, 0.8rem + 0.8vw, 1.5rem);
+  --space-5: clamp(1.5rem, 1rem + 2vw, 3rem);
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --text-xl: clamp(1.65rem, 1.3rem + 1.5vw, 2.25rem);
+  --radius-control: 0.5rem;
+  --radius-panel: 0.875rem;
+  --measure: 68rem;
+  --measure-narrow: 54rem;
+  --tap: 2.625rem;
+  --font-ui: 'Geist', system-ui, -apple-system, sans-serif;
+  --font-hash: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+:root[data-theme='dark'] {
+  --bg: #141413;
+  --pan: #1C1B19;
+  --sunk: #242320;
+  --hover: #2C2B27;
+  --ink: #EDEAE2;
+  --mut: #A39F95;
+  --line: #2F2E2A;
+  --line-strong: #43413B;
+  --ctl: #6D6A62;
+  --on: #141413;
+  --ok: #6FD1A3;
+  --okbg: #172B22;
+  --danger: #EB867B;
+  --danger-bg: #321E1C;
+  --warn: #DFB66E;
+  --warn-bg: #2E2618;
+  --info: #7CB9DA;
+  --info-bg: #182934;
+  --highlight-add: rgba(111, 209, 163, 0.20);
+  --highlight-add-line: rgba(111, 209, 163, 0.80);
+  --highlight-change: rgba(223, 182, 110, 0.22);
+  --highlight-change-line: rgba(223, 182, 110, 0.82);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.52);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
