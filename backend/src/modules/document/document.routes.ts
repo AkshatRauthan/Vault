@@ -55,6 +55,13 @@ documentRouter.delete(
 );
 
 // Public: a proof must be inspectable and verifiable by anyone holding it, without a Vault account.
+documentRouter.post(
+    '/verify-embedded',
+    verifyRateLimit,
+    DocumentController.verifyMiddleware,
+    DocumentController.verifyEmbedded,
+);
+
 documentRouter.get(
     '/:documentId/versions/:versionId/proof',
     DocumentController.getProof

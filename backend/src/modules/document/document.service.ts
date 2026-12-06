@@ -15,6 +15,7 @@ import {
 } from '@core/sign';
 import { ChunkFingerprinter, canonicalBytes, type IFingerprintResult } from '@core/crypto';
 import { createDocumentHandlerRegistry, type IDocumentHandlerRegistry } from '@core/documents';
+import { extractVaultProofFromPdf } from '@core/pdf';
 
 import { deleteDocument as removeStoredDocument, deleteDocuments as removeStoredDocuments, uploadDocument } from '@vault/infra/storage';
 import { IKeyContext, IKeyService } from '@vault/modules/keys';
@@ -162,16 +163,18 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
          * explicitly via `downgraded`/`downgradeReason` — never silently.
          */
         async upload(req: IUploadRequest): Promise<IUploadResult | IUploadRejection> {
-            const handler = registry.resolve(req.fileBuffer.subarray(0, PREFLIGHT_HEAD_BYTES));
+            // Segregate any existing Vault embedded proof/signature before preflight and fingerprinting.
+            const { rawPdf } = extractVaultProofFromPdf(req.fileBuffer);
+            const handler = registry.resolve(rawPdf.subarray(0, PREFLIGHT_HEAD_BYTES));
             if (!handler) {
                 return rejection('unsupported-media-type', `Supported types: ${registry.supportedMediaTypes().join(', ')}`);
             }
 
-            const acceptance = await handler.preflight(req.fileBuffer);
+            const acceptance = await handler.preflight(rawPdf);
             if (!acceptance.accepted) return rejection(acceptance.reason, acceptance.detail);
 
             const fp = new ChunkFingerprinter();
-            fp.update(req.fileBuffer);
+            fp.update(rawPdf);
             const fingerprint = fp.finalize();
 
             // Encrypt the retained paragraph index before signing. If OpenBao is unavailable, do not
@@ -246,7 +249,7 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
             try {
                 const stored = await uploadDocument(
                     { userId: req.ownerId, documentId: document.documentId, versionId },
-                    req.fileBuffer,
+                    rawPdf,
                 );
                 storagePath = stored.path;
             } catch (error) {

@@ -6,6 +6,7 @@ import { ZodError, ZodType } from 'zod';
 import { CustomError } from '@shared';
 import { PreflightConfig } from '@vault/config';
 
+import { embedVaultProofInPdf, VAULT_EMBEDDED_PROOF_SCHEMA } from '@core/pdf';
 import { ProofRepository } from '@vault/modules/proof';
 import { downloadDocument } from '@vault/infra/storage';
 import { ISessionContext } from '@vault/modules/session';
@@ -141,10 +142,35 @@ export const DocumentController: Record<string, RequestHandler> = {
             throw new CustomError('The original file is no longer available for download', StatusCodes.GONE);
         }
 
-        const bytes = await downloadDocument(version.storagePath, version.sha256);
+        const rawBytes = await downloadDocument(version.storagePath, version.sha256);
+        let outputBytes = rawBytes;
+        if (req.query.raw !== '1') {
+            const [proof, segmentIndex, encryptedTextRecords] = await Promise.all([
+                ProofRepository.findProofByVersion(versionId),
+                ProofRepository.findSegmentIndexByVersion(versionId),
+                ProofRepository.findEncryptedTextRecords(versionId),
+            ]);
+            if (proof && segmentIndex) {
+                outputBytes = embedVaultProofInPdf(rawBytes, {
+                    schema: VAULT_EMBEDDED_PROOF_SCHEMA,
+                    documentId,
+                    versionId,
+                    manifest: proof.manifest,
+                    signature: proof.signature,
+                    certificate: proof.certificate,
+                    segmentIndex: {
+                        chunkCount: segmentIndex.chunkCount,
+                        chunkSize: segmentIndex.chunkSize,
+                        fileSize: segmentIndex.fileSize,
+                        leavesBase64: segmentIndex.leaves.toString('base64'),
+                    },
+                    ...(encryptedTextRecords ? { encryptedTextRecords } : {}),
+                });
+            }
+        }
         res.set('Content-Type', version.mediaType);
         res.set('Content-Disposition', `attachment; filename="${documentId}-v${version.versionNumber}.pdf"`);
-        res.status(StatusCodes.OK).send(bytes);
+        res.status(StatusCodes.OK).send(outputBytes);
     }),
 
     deleteDocument: handle(async (req, res) => {
@@ -165,6 +191,16 @@ export const DocumentController: Record<string, RequestHandler> = {
         const { documentId, versionId } = parse(versionParamsSchema, req.params) as VersionParams;
         try {
             const result = await DocumentVerifyService.verify(documentId, versionId, req.file.buffer, req.session?.data.userId);
+            res.status(StatusCodes.OK).json(result);
+        } finally {
+            req.file.buffer.fill(0);
+        }
+    }),
+
+    verifyEmbedded: handle(async (req, res) => {
+        if (!req.file) throw new CustomError('A file is required', StatusCodes.BAD_REQUEST);
+        try {
+            const result = await DocumentVerifyService.verifyEmbedded(req.file.buffer, req.session?.data.userId);
             res.status(StatusCodes.OK).json(result);
         } finally {
             req.file.buffer.fill(0);

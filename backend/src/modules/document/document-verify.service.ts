@@ -10,12 +10,13 @@ import { ProofRepository } from '@vault/modules/proof';
 import {
     diffParagraphEvidence,
     diffTextEvidence,
+    extractVaultProofFromPdf,
     runPdfPreflight,
     type IParagraphEvidenceDiff,
     type IParagraphIndex,
     type ITextEvidenceDiff,
 } from '@core/pdf';
-import { PDF_PARAGRAPH_PROFILE, PDF_TEXT_PROFILE, verifyCandidate, type IVerificationResult } from '@core/sign';
+import { PDF_PARAGRAPH_PROFILE, PDF_TEXT_PROFILE, verifyCandidate, type IProof, type IVerificationResult } from '@core/sign';
 import { DocumentRepository } from './document.repository';
 
 const gunzipAsync = promisify(gunzip);
@@ -29,6 +30,11 @@ export interface IDocumentVerifyResult {
     paragraphEvidence?: IParagraphEvidenceDiff;
     /** Why paragraph localization was unavailable; byte verification is still returned. */
     paragraphEvidenceUnavailableReason?: string;
+}
+
+export interface IEmbeddedDocumentVerifyResult extends IDocumentVerifyResult {
+    documentId: string;
+    versionId: string;
 }
 
 export interface IDocumentVerifyDeps {
@@ -95,14 +101,18 @@ const unavailableParagraphEvidence = (
  * paragraph changes with both original and candidate coordinates. OpenBao is needed only for detailed
  * localization; if it is unavailable, byte verification still completes normally.
  */
-export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => ({
-    async verify(documentId: string, versionId: string, candidate: Buffer, requestingUserId?: string): Promise<IDocumentVerifyResult> {
-        const version = await deps.documentRepository.findVersionById(documentId, versionId);
-        if (!version) throw new CustomError('Document version not found', StatusCodes.NOT_FOUND);
-
-        const proof = await deps.proofRepository.findProofByVersion(versionId);
-        const segmentIndex = await deps.proofRepository.findSegmentIndexByVersion(versionId);
-        if (!proof || !segmentIndex) throw new CustomError('Proof not found for this version', StatusCodes.NOT_FOUND);
+export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
+    const verifyAgainstProof = async (params: {
+        versionId: string;
+        ownerId?: string;
+        proof: IProof;
+        textLeafHashes?: string[];
+        encryptedIndexLoader: () => Promise<string | null>;
+        segmentIndex: { leaves: Buffer; chunkCount: number; chunkSize: number; fileSize: number };
+        rawCandidate: Buffer;
+        requestingUserId?: string;
+    }): Promise<IDocumentVerifyResult> => {
+        const { versionId, ownerId, proof, textLeafHashes, encryptedIndexLoader, segmentIndex, rawCandidate, requestingUserId } = params;
 
         let keyStatus: 'active' | 'retired' | 'revoked' | undefined;
         try {
@@ -115,29 +125,29 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => ({
         }
 
         const byteEvidence = await verifyCandidate({
-            proof: { manifest: proof.manifest, signature: proof.signature, certificate: proof.certificate },
+            proof,
             pinnedKeys: PlatformTrustConfig.PINNED_PLATFORM_KEYS,
             keyStatus,
             leaves: segmentIndex.leaves,
             chunkCount: segmentIndex.chunkCount,
             chunkSize: segmentIndex.chunkSize,
             fileSize: segmentIndex.fileSize,
-            candidate: Readable.from([candidate]),
+            candidate: Readable.from([rawCandidate]),
         });
 
         if (proof.manifest.profile === PDF_TEXT_PROFILE && 'textEvidence' in proof.manifest) {
-            if (!proof.textLeafHashes) {
+            if (!textLeafHashes) {
                 Logger.error('Legacy text-profile proof is missing its stored page leaf hashes', { versionId });
                 return { byteEvidence };
             }
-            const candidatePreflight = await runPdfPreflight(candidate, PreflightConfig);
+            const candidatePreflight = await runPdfPreflight(rawCandidate, PreflightConfig);
             if (!candidatePreflight.preflightPassed) return { byteEvidence };
             return {
                 byteEvidence,
                 textEvidence: diffTextEvidence({
                     signedRoot: proof.manifest.textEvidence.root,
                     signedPageCount: proof.manifest.textEvidence.pageCount,
-                    storedLeafHashes: proof.textLeafHashes,
+                    storedLeafHashes: textLeafHashes,
                     candidatePages: candidatePreflight.pages,
                 }),
             };
@@ -148,7 +158,7 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => ({
         }
 
         const signedText = proof.manifest.textEvidence;
-        const candidatePreflight = await runPdfPreflight(candidate, PreflightConfig);
+        const candidatePreflight = await runPdfPreflight(rawCandidate, PreflightConfig);
         if (!candidatePreflight.preflightPassed) {
             return {
                 byteEvidence,
@@ -164,7 +174,7 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => ({
             };
         }
 
-        const encryptedIndex = await deps.proofRepository.findEncryptedTextRecords(versionId);
+        const encryptedIndex = await encryptedIndexLoader();
         if (!encryptedIndex) {
             return { byteEvidence, ...unavailableParagraphEvidence('The encrypted original paragraph index is missing') };
         }
@@ -199,7 +209,7 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => ({
 
         // Verification remains public, but paragraph text and word-level diffs are disclosed only to
         // the document owner. Anonymous/third-party callers still receive precise highlight geometry.
-        if (requestingUserId !== version.ownerId) {
+        if (!ownerId || requestingUserId !== ownerId) {
             paragraphEvidence.changes = paragraphEvidence.changes.map((change) => ({
                 ...change,
                 ...(change.original ? { original: { ...change.original, text: undefined } } : {}),
@@ -208,7 +218,70 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => ({
             }));
         }
         return { byteEvidence, paragraphEvidence };
-    },
-});
+    };
+
+    return {
+        async verify(documentId: string, versionId: string, candidate: Buffer, requestingUserId?: string): Promise<IDocumentVerifyResult> {
+            const version = await deps.documentRepository.findVersionById(documentId, versionId);
+            if (!version) throw new CustomError('Document version not found', StatusCodes.NOT_FOUND);
+
+            const proof = await deps.proofRepository.findProofByVersion(versionId);
+            const segmentIndex = await deps.proofRepository.findSegmentIndexByVersion(versionId);
+            if (!proof || !segmentIndex) throw new CustomError('Proof not found for this version', StatusCodes.NOT_FOUND);
+
+            // Segregate raw PDF bytes from any embedded Vault metadata before verification/preflight.
+            const { rawPdf } = extractVaultProofFromPdf(candidate);
+
+            return verifyAgainstProof({
+                versionId,
+                ownerId: version.ownerId,
+                proof: { manifest: proof.manifest, signature: proof.signature, certificate: proof.certificate },
+                textLeafHashes: proof.textLeafHashes,
+                encryptedIndexLoader: () => deps.proofRepository.findEncryptedTextRecords(versionId),
+                segmentIndex,
+                rawCandidate: rawPdf,
+                requestingUserId,
+            });
+        },
+
+        async verifyEmbedded(candidate: Buffer, requestingUserId?: string): Promise<IEmbeddedDocumentVerifyResult> {
+            const { rawPdf, payload, corrupted } = extractVaultProofFromPdf(candidate);
+            if (corrupted) {
+                throw new CustomError('The embedded Vault proof in this PDF is corrupted or malformed', StatusCodes.BAD_REQUEST);
+            }
+            if (!payload) {
+                throw new CustomError('This PDF does not contain an embedded Vault proof. Enter a Document ID and Version ID to verify.', StatusCodes.BAD_REQUEST);
+            }
+
+            // Look up ownerId if the record still exists in DB so owner-only text diffs are unlocked when signed in.
+            const version = await deps.documentRepository.findVersionById(payload.documentId, payload.versionId);
+
+            const result = await verifyAgainstProof({
+                versionId: payload.versionId,
+                ownerId: version?.ownerId,
+                proof: {
+                    manifest: payload.manifest,
+                    signature: payload.signature,
+                    certificate: payload.certificate,
+                },
+                encryptedIndexLoader: async () => payload.encryptedTextRecords ?? null,
+                segmentIndex: {
+                    leaves: Buffer.from(payload.segmentIndex.leavesBase64, 'base64'),
+                    chunkCount: payload.segmentIndex.chunkCount,
+                    chunkSize: payload.segmentIndex.chunkSize,
+                    fileSize: payload.segmentIndex.fileSize,
+                },
+                rawCandidate: rawPdf,
+                requestingUserId,
+            });
+
+            return {
+                ...result,
+                documentId: payload.documentId,
+                versionId: payload.versionId,
+            };
+        },
+    };
+};
 
 export type IDocumentVerifyService = ReturnType<typeof createDocumentVerifyService>;

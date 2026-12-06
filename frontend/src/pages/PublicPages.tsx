@@ -18,10 +18,11 @@ import {
   Lock,
   Scale,
   ShieldCheck,
+  UploadCloud,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
-import { api, type ProofBundle } from '../lib/api';
-import { errorMessage, formatDate, shortId, titleCase } from '../lib/format';
+import { api, MAX_UPLOAD_BYTES, type ProofBundle } from '../lib/api';
+import { errorMessage, formatBytes, formatDate, shortId, titleCase } from '../lib/format';
 import { Button, CopyButton, Field, Notice, PageHeading, Spinner, Status } from '../components/UI';
 import { PublicLayout } from '../components/Layouts';
 import { useToast } from '../components/ToastContext';
@@ -535,11 +536,34 @@ export function RegisterPage() {
 }
 
 export function VerifyLookupPage() {
+  const [mode, setMode] = useState<'embedded' | 'lookup'>('embedded');
   const [documentId, setDocumentId] = useState('');
   const [versionId, setVersionId] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const { notify } = useToast();
   const navigate = useNavigate();
+
+  function chooseFile(next: File | null) {
+    setError('');
+    if (!next) {
+      setFile(null);
+      return;
+    }
+    if (next.type !== 'application/pdf' && !next.name.toLowerCase().endsWith('.pdf')) {
+      setFile(null);
+      setError('Choose a PDF file.');
+      return;
+    }
+    if (next.size > MAX_UPLOAD_BYTES) {
+      setFile(null);
+      setError(`This file exceeds the current ${Math.round(MAX_UPLOAD_BYTES / 1_000_000)} MB upload setting.`);
+      return;
+    }
+    setFile(next);
+  }
 
   function parseProofLinkOrText(raw: string) {
     const match = raw.match(/\/(?:verify|proof)\/([0-9a-fA-F-]{36})\/([0-9a-fA-F-]{36})/);
@@ -553,7 +577,29 @@ export function VerifyLookupPage() {
     return false;
   }
 
-  function submit(event: React.FormEvent) {
+  async function submitEmbedded(event: React.FormEvent) {
+    event.preventDefault();
+    setError('');
+    if (!file) {
+      setError('Choose a Vault-signed PDF to verify.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const result = await api.documents.verifyEmbedded(form);
+      navigate(`/verify/${result.documentId}/${result.versionId}/results`, {
+        state: { result, file, fileName: file.name },
+      });
+    } catch (cause) {
+      setError(errorMessage(cause, 'Could not verify embedded proof in this PDF.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function submitLookup(event: React.FormEvent) {
     event.preventDefault();
     setError('');
     if (!documentId.trim() || !versionId.trim()) {
@@ -569,36 +615,105 @@ export function VerifyLookupPage() {
         <PageHeading
           eyebrow="VERIFY A PDF"
           title="Check a signed PDF"
-          description="Enter the Document ID and Version ID from a Vault verification link (or paste the full link into the first box), then upload the PDF you want to check."
+          description={
+            mode === 'embedded'
+              ? 'Drop a PDF downloaded from Vault to verify its embedded proof and encrypted paragraph index directly—no IDs required.'
+              : 'Enter the Document ID and Version ID from a Vault verification link (or paste the full link into the first box), then upload the PDF you want to check.'
+          }
         />
-        <section className="form-panel">
-          <form className="form-stack" onSubmit={submit}>
-            <Field
-              label="Document ID (or paste a Vault link)"
-              value={documentId}
-              onChange={(e) => {
-                const val = e.target.value;
-                if (!parseProofLinkOrText(val)) setDocumentId(val);
+        <section className="form-panel form-stack">
+          <div className="mode-tabs" role="group" aria-label="Verification method">
+            <button
+              type="button"
+              aria-pressed={mode === 'embedded'}
+              onClick={() => {
+                setMode('embedded');
+                setError('');
               }}
-              placeholder="Paste a Vault link or Document ID"
-              required
-            />
-            <Field
-              label="Version ID"
-              value={versionId}
-              onChange={(e) => setVersionId(e.target.value)}
-              placeholder="Version ID (auto-filled if you pasted a link)"
-              required
-            />
-            {error ? <Notice kind="error">{error}</Notice> : null}
-            <Button type="submit" block>
-              Next: Upload PDF to check <ArrowRight size={16} />
-            </Button>
-          </form>
+            >
+              Embedded proof PDF
+            </button>
+            <button
+              type="button"
+              aria-pressed={mode === 'lookup'}
+              onClick={() => {
+                setMode('lookup');
+                setError('');
+              }}
+            >
+              Document ID / link
+            </button>
+          </div>
+          {mode === 'embedded' ? (
+            <form className="form-stack" onSubmit={submitEmbedded}>
+              <div className="field">
+                <label htmlFor="embedded-candidate-pdf">Vault-signed PDF</label>
+                <label
+                  htmlFor="embedded-candidate-pdf"
+                  className={`drop-zone ${file ? 'has-file' : ''} ${dragging ? 'is-dragging' : ''}`}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    setDragging(true);
+                  }}
+                  onDragLeave={() => setDragging(false)}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    setDragging(false);
+                    chooseFile(event.dataTransfer.files?.[0] || null);
+                  }}
+                >
+                  <UploadCloud size={26} />
+                  <strong>{file ? file.name : 'Drop your signed PDF here or click to browse'}</strong>
+                  <span>
+                    {file
+                      ? `${formatBytes(file.size)} · ready to check`
+                      : 'Reads the embedded manifest and encrypted paragraph index directly from the PDF.'}
+                  </span>
+                  <input
+                    id="embedded-candidate-pdf"
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    onChange={(e) => chooseFile(e.target.files?.[0] || null)}
+                  />
+                </label>
+              </div>
+              {error ? <Notice kind="error">{error}</Notice> : null}
+              <Button type="submit" block loading={busy} disabled={!file}>
+                Check PDF now <ArrowRight size={16} />
+              </Button>
+            </form>
+          ) : (
+            <form className="form-stack" onSubmit={submitLookup}>
+              <Field
+                label="Document ID (or paste a Vault link)"
+                value={documentId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (!parseProofLinkOrText(val)) setDocumentId(val);
+                }}
+                placeholder="Paste a Vault link or Document ID"
+                required
+              />
+              <Field
+                label="Version ID"
+                value={versionId}
+                onChange={(e) => setVersionId(e.target.value)}
+                placeholder="Version ID (auto-filled if you pasted a link)"
+                required
+              />
+              {error ? <Notice kind="error">{error}</Notice> : null}
+              <Button type="submit" block>
+                Next: Upload PDF to check <ArrowRight size={16} />
+              </Button>
+            </form>
+          )}
         </section>
         <div className="public-help-row">
           <FileCheck2 size={17} />
-          <p>No Vault account is needed to verify a PDF. You only upload the PDF you want to check—Vault already holds the original proof.</p>
+          <p>
+            No Vault account is needed to verify a PDF. If an external editor stripped the embedded proof, switch to{' '}
+            <strong>Document ID / link</strong> above.
+          </p>
         </div>
       </main>
     </PublicLayout>

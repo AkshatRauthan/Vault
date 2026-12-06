@@ -32,3 +32,9 @@ export type { IParagraphTree } from './pdf.paragraph-tree';
 export { diffParagraphEvidence } from './pdf.paragraph-diff';
 export type { IParagraphEvidenceDiff, IParagraphEvidenceDiffInput, IParagraphChange, IParagraphSnapshot, IParagraphDisplaySnapshot, ParagraphChangeStatus, IParagraphWordDiffPart } from './pdf.paragraph-diff';
 export { toParagraphIndex } from './pdf.text';
+export {
+    VAULT_EMBEDDED_PROOF_SCHEMA,
+    embedVaultProofInPdf,
+    extractVaultProofFromPdf,
+} from './pdf.embedded-proof';
+export type { IEmbeddedSegmentIndex, IEmbeddedVaultPayload, IExtractedVaultPdf } from './pdf.embedded-proof';

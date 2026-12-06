@@ -278,6 +278,7 @@ export const api = {
     upload: (form: FormData) => request<any>('/documents', { method: 'POST', body: form }),
     proof: (documentId: string, versionId: string) => request<ProofBundle>(`/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/proof`),
     verify: (documentId: string, versionId: string, form: FormData) => request<VerificationResult>(`/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/verify`, { method: 'POST', body: form }),
+    verifyEmbedded: (form: FormData) => request<VerificationResult & { documentId: string; versionId: string }>('/documents/verify-embedded', { method: 'POST', body: form }),
     download: (documentId: string, versionId: string) =>
       request<Blob>(`/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/download`),
     updateVersionLabels: (documentId: string, versionId: string, labels: string[]) =>
