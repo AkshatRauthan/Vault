@@ -281,6 +281,15 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
 
             await documentRepository.advanceLatestVersion(document.documentId, versionNumber, versionId);
 
+            Logger.info('Document version signed', {
+                documentId: document.documentId,
+                versionId,
+                versionNumber,
+                ownerId: req.ownerId,
+                profile: signed.profile,
+                storageAvailable,
+            });
+
             return { accepted: true, document, version, manifest: signed.proof.manifest, proof };
         },
 
@@ -297,6 +306,7 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
                 versions.map((v) => v.versionId),
             );
             await documentRepository.deleteDocumentAndVersions(documentId, ownerId);
+            Logger.info('Document deleted', { documentId, ownerId, deletedVersionsCount: versions.length });
             return { deletedDocumentId: documentId, deletedVersionsCount: versions.length };
         },
 
@@ -313,8 +323,10 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
             const updatedDoc = await documentRepository.syncLatestVersion(documentId);
             if (!updatedDoc) {
                 await documentRepository.deleteDocumentAndVersions(documentId, ownerId);
+                Logger.info('Last document version deleted; document removed', { documentId, versionId, ownerId });
                 return { deletedVersionId: versionId, deletedDocument: true };
             }
+            Logger.info('Document version deleted', { documentId, versionId, ownerId });
             return { deletedVersionId: versionId, deletedDocument: false, document: updatedDoc };
         },
     };

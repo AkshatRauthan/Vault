@@ -421,7 +421,7 @@ export function RegisterPage() {
     setError('');
     try {
       await signUp(name.trim(), tag.trim().toLowerCase(), email.trim(), password);
-      navigate('/app', { replace: true });
+      navigate('/app/settings/profile', { replace: true });
     } catch (cause) {
       setError(errorMessage(cause, 'Unable to create your account.'));
     } finally {

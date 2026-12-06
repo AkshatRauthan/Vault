@@ -2,9 +2,11 @@ import { createHash } from 'node:crypto';
 import { StatusCodes } from 'http-status-codes';
 
 import { CustomError, Logger } from '@shared';
+import { MailService } from '@vault/infra/mail';
 import { IPublicUser, UsersService } from '@vault/modules/user';
 import { IClientContext, ISessionContext, SessionService } from '@vault/modules/session';
 
+import { OtpService } from './otp.service';
 import { PasswordService } from './password.service';
 import { IAuthResult, IAuthSession } from './auth.types';
 import { ChangePasswordBody, LoginBody, RegisterBody } from './auth.schema';
@@ -43,6 +45,12 @@ export const AuthService = {
         const session = await SessionService.createSession(user.userId, { remember: false, ...client });
 
         Logger.info('User registered', { userId: user.userId });
+        void this.sendVerificationOtp(user.userId).catch((err) => {
+            Logger.warn('Initial verification OTP email failed', {
+                userId: user.userId,
+                error: err instanceof Error ? err.message : String(err),
+            });
+        });
         return { user, session };
     },
 
@@ -105,6 +113,34 @@ export const AuthService = {
         const user = await UsersService.findUserById(userId);
         if (!user) throw new CustomError('User not found', StatusCodes.NOT_FOUND);
         return user;
+    },
+
+    async sendVerificationOtp(userId: string): Promise<{ expiresInSeconds: number }> {
+        const user = await UsersService.findUserById(userId);
+        if (!user) throw new CustomError('User not found', StatusCodes.NOT_FOUND);
+        if (user.isVerified) {
+            throw new CustomError('Email address is already verified', StatusCodes.BAD_REQUEST);
+        }
+        const otp = await OtpService.issue(userId);
+        await MailService.sendEmailVerificationOtp({
+            to: user.email,
+            name: user.name,
+            otp,
+            ttlMinutes: OtpService.ttlMinutes,
+        });
+        Logger.info('Email verification OTP issued', { userId });
+        return { expiresInSeconds: OtpService.ttlSeconds };
+    },
+
+    async confirmVerificationOtp(userId: string, otp: string): Promise<IPublicUser> {
+        const user = await UsersService.findUserById(userId);
+        if (!user) throw new CustomError('User not found', StatusCodes.NOT_FOUND);
+        if (user.isVerified) return user;
+
+        await OtpService.verify(userId, otp);
+        const verifiedUser = await UsersService.markEmailVerified(userId);
+        Logger.info('Email address verified', { userId });
+        return verifiedUser;
     },
 
     async listSessions(userId: string, currentSessionId: string): Promise<IAuthSession[]> {

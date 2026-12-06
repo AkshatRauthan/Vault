@@ -78,4 +78,10 @@ export const UsersService = {
         if (!doc) throw new CustomError('User not found', StatusCodes.NOT_FOUND);
         return toPublicUser(doc);
     },
+
+    async markEmailVerified(userId: string): Promise<IPublicUser> {
+        const doc = await UserRepository.markEmailVerified(userId);
+        if (!doc) throw new CustomError('User not found', StatusCodes.NOT_FOUND);
+        return toPublicUser(doc);
+    },
 };

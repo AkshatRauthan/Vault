@@ -50,14 +50,29 @@ const jsonFormat = winston.format.combine(
     winston.format.json(),
 );
 
-// Development: colorized, human-readable single line.
+// Development: colorized, human-readable single line with compact metadata.
+const compactMeta = (meta: Record<string, unknown>): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(meta)) {
+        if (v === undefined) continue;
+        if (typeof v === 'string' && v.length > 300 && k !== 'stack') {
+            out[k] = `${v.slice(0, 300)}…(+${v.length - 300} chars)`;
+        } else {
+            out[k] = v;
+        }
+    }
+    return out;
+};
+
 const devFormat = winston.format.combine(
     winston.format.timestamp({ format: 'HH:mm:ss' }),
     winston.format.errors({ stack: true }),
     winston.format.colorize({ all: true }),
-    winston.format.printf(({ timestamp, level, message, service, ...meta }) => {
-        const metaStr = Object.keys(meta).length ? ' ' + JSON.stringify(meta) : '';
-        return `[${timestamp}] [${service}] ${level}: ${message}${metaStr}`;
+    winston.format.printf(({ timestamp, level, message, service, stack, ...meta }) => {
+        const cleaned = compactMeta(meta);
+        const metaStr = Object.keys(cleaned).length ? ' ' + JSON.stringify(cleaned) : '';
+        const stackStr = typeof stack === 'string' && stack ? `\n${stack}` : '';
+        return `[${timestamp}] [${service}] ${level}: ${message}${metaStr}${stackStr}`;
     }),
 );
 

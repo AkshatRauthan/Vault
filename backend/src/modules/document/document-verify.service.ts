@@ -232,7 +232,7 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
             // Segregate raw PDF bytes from any embedded Vault metadata before verification/preflight.
             const { rawPdf } = extractVaultProofFromPdf(candidate);
 
-            return verifyAgainstProof({
+            const result = await verifyAgainstProof({
                 versionId,
                 ownerId: version.ownerId,
                 proof: { manifest: proof.manifest, signature: proof.signature, certificate: proof.certificate },
@@ -242,6 +242,15 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
                 rawCandidate: rawPdf,
                 requestingUserId,
             });
+
+            Logger.info('Document verified', {
+                mode: 'lookup',
+                documentId,
+                versionId,
+                byteIdentical: result.byteEvidence.byteIdentical,
+                signatureValid: result.byteEvidence.signatureValid,
+            });
+            return result;
         },
 
         async verifyEmbedded(candidate: Buffer, requestingUserId?: string): Promise<IEmbeddedDocumentVerifyResult> {
@@ -273,6 +282,14 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
                 },
                 rawCandidate: rawPdf,
                 requestingUserId,
+            });
+
+            Logger.info('Document verified', {
+                mode: 'embedded',
+                documentId: payload.documentId,
+                versionId: payload.versionId,
+                byteIdentical: result.byteEvidence.byteIdentical,
+                signatureValid: result.byteEvidence.signatureValid,
             });
 
             return {

@@ -1787,7 +1787,43 @@ export function ProfilePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [otp, setOtp] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpSendBusy, setOtpSendBusy] = useState(false);
+  const [otpVerifyBusy, setOtpVerifyBusy] = useState(false);
+  const [otpError, setOtpError] = useState('');
   const { notify } = useToast();
+
+  async function sendOtp() {
+    setOtpSendBusy(true);
+    setOtpError('');
+    try {
+      await api.auth.sendVerificationOtp();
+      setOtpSent(true);
+      notify('Verification code sent to your email', 'success');
+    } catch (cause) {
+      setOtpError(errorMessage(cause, 'Could not send verification code.'));
+    } finally {
+      setOtpSendBusy(false);
+    }
+  }
+
+  async function verifyOtp(event: React.FormEvent) {
+    event.preventDefault();
+    setOtpVerifyBusy(true);
+    setOtpError('');
+    try {
+      const res = await api.auth.confirmVerificationOtp(otp.trim());
+      updateUser(res.user);
+      setOtp('');
+      setOtpSent(false);
+      notify('Email verified', 'success');
+    } catch (cause) {
+      setOtpError(errorMessage(cause, 'Could not verify code.'));
+    } finally {
+      setOtpVerifyBusy(false);
+    }
+  }
 
   useEffect(() => {
     setName(user?.name || '');
@@ -1843,12 +1879,51 @@ export function ProfilePage() {
               disabled
               hint="Email changes are not available through the current API."
             />
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.84rem', color: 'var(--mut)' }}>Email verification</span>
+              <Status state={user?.isVerified ? 'ok' : 'warning'}>
+                {user?.isVerified ? 'Verified' : 'Unverified'}
+              </Status>
+            </div>
             {error ? <Notice kind="error">{error}</Notice> : null}
             {success ? <Notice kind="success">{success}</Notice> : null}
             <Button type="submit" loading={busy} disabled={!name.trim() || name.trim() === user?.name}>
               Save changes
             </Button>
           </form>
+          {!user?.isVerified ? (
+            <div style={{ marginTop: '1.5rem', paddingTop: '1.25rem', borderTop: '1px solid var(--line)' }}>
+              <div className="eyebrow">EMAIL VERIFICATION</div>
+              <h3 style={{ margin: '0.25rem 0 0.4rem', fontSize: '1rem' }}>Verify your email with OTP</h3>
+              <p style={{ margin: '0 0 0.9rem', fontSize: '0.85rem', color: 'var(--mut)' }}>
+                Enter the 6-digit code sent to <strong>{user?.email}</strong>, or request a new code below.
+              </p>
+              <form className="form-stack" onSubmit={verifyOtp}>
+                <Field
+                  label="6-digit verification code"
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="123456"
+                  maxLength={6}
+                  required
+                />
+                {otpError ? <Notice kind="error">{otpError}</Notice> : null}
+                {otpSent ? (
+                  <Notice kind="success">A 6-digit verification code has been sent to your email (valid for 10 minutes).</Notice>
+                ) : null}
+                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <Button type="submit" loading={otpVerifyBusy} disabled={otp.trim().length !== 6}>
+                    Verify email
+                  </Button>
+                  <Button variant="secondary" onClick={() => void sendOtp()} loading={otpSendBusy}>
+                    {otpSent ? 'Resend code' : 'Send code'}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          ) : null}
         </section>
 
         <section className="settings-panel">

@@ -46,8 +46,13 @@ export const sessionRefParamsSchema = z.object({
     ref: z.string().regex(/^[A-Za-z0-9_-]{22}$/, 'Invalid session reference'),
 });
 
+export const verifyEmailOtpBodySchema = z.object({
+    otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit verification code'),
+});
+
 export type LoginBody = z.infer<typeof loginBodySchema>;
 export type ReauthBody = z.infer<typeof reauthBodySchema>;
 export type RegisterBody = z.infer<typeof registerBodySchema>;
 export type ChangePasswordBody = z.infer<typeof changePasswordBodySchema>;
 export type SessionRefParams = z.infer<typeof sessionRefParamsSchema>;
+export type VerifyEmailOtpBody = z.infer<typeof verifyEmailOtpBodySchema>;

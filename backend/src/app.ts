@@ -5,7 +5,7 @@ import express, { Application, Request, Response, NextFunction } from 'express';
 
 import appRoutes from '@vault/routes';
 import { CorsConfig, ServerConfig } from '@vault/config';
-import { ErrorHandler, CustomError, globalRateLimit } from '@vault/shared';
+import { ErrorHandler, CustomError, globalRateLimit, requestLogger } from '@vault/shared';
 
 import { healthRouter } from '@vault/modules/health';
 import { sessionLoader, csrfProtection } from '@vault/modules/session';
@@ -14,6 +14,7 @@ const app: Application = express();
 
 app.use(helmet());
 app.use(CorsConfig);
+app.use(requestLogger);
 app.use(globalRateLimit);
 
 app.use(express.json());

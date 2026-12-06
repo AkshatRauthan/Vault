@@ -32,4 +32,7 @@ export const UserRepository = {
 
     updateName: (userId: string, name: string): Promise<UserDocument | null> =>
         UserModel.findByIdAndUpdate(userId, { $set: { name } }, { new: true, runValidators: true }).exec(),
+
+    markEmailVerified: (userId: string): Promise<UserDocument | null> =>
+        UserModel.findByIdAndUpdate(userId, { $set: { isVerified: true } }, { new: true }).exec(),
 };

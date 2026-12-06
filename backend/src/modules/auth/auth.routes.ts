@@ -4,7 +4,7 @@ import { validate, authRateLimit } from '@shared';
 import { requireSession } from '@vault/modules/session';
 
 import { AuthController } from './auth.controller';
-import { changePasswordBodySchema, loginBodySchema, reauthBodySchema, registerBodySchema, sessionRefParamsSchema } from './auth.schema';
+import { changePasswordBodySchema, loginBodySchema, reauthBodySchema, registerBodySchema, sessionRefParamsSchema, verifyEmailOtpBodySchema } from './auth.schema';
 
 export const authRouter: Router = Router();
 
@@ -68,4 +68,17 @@ authRouter.delete(
     '/sessions/:ref',
     validate({ params: sessionRefParamsSchema }),
     AuthController.revokeSession,
+);
+
+authRouter.post(
+    '/verify-email/send',
+    authRateLimit,
+    AuthController.sendVerificationOtp,
+);
+
+authRouter.post(
+    '/verify-email/confirm',
+    authRateLimit,
+    validate({ body: verifyEmailOtpBodySchema }),
+    AuthController.confirmVerificationOtp,
 );

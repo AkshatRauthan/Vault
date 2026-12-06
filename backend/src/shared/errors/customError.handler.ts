@@ -23,15 +23,27 @@ export function ErrorHandler(
 
     const requestId = req.headers['x-request-id'] as string | undefined;
 
-    // Errors that are either (thrown) or (catched + bundled) by us....
+    // Errors that are either (thrown) or (catched + bundled) by us.
     if (err instanceof CustomError) {
-        Logger.error(`${err.message}`, {
-            requestId,
-            stack: err.stack,
-            message: err.message,
-            errorCode: err.errorCode,
-            isOperational: err.isOperational,
-        });
+        const isServerError = err.isOperational === false || err.errorCode >= 500;
+        if (isServerError) {
+            Logger.error(err.message, {
+                requestId,
+                method: req.method,
+                path: req.originalUrl,
+                errorCode: err.errorCode,
+                isOperational: err.isOperational,
+                stack: err.stack,
+            });
+        } else {
+            // Handled 4xx operational errors: log concisely without noisy stack traces.
+            Logger.warn(err.message, {
+                requestId,
+                method: req.method,
+                path: req.originalUrl,
+                errorCode: err.errorCode,
+            });
+        }
 
         // isOperational: false => So log everything but don't expose error to client.
         if (err.isOperational === false) {

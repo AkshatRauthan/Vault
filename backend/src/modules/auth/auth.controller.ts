@@ -3,7 +3,7 @@ import { Request, RequestHandler, Response } from 'express';
 
 import { AuthService } from './auth.service';
 import { handle, getClientContext } from '@shared';
-import { ChangePasswordBody, LoginBody, ReauthBody, RegisterBody, SessionRefParams } from './auth.schema';
+import { ChangePasswordBody, LoginBody, ReauthBody, RegisterBody, SessionRefParams, VerifyEmailOtpBody } from './auth.schema';
 import { clearSessionCookie, CsrfService, ISessionContext, setSessionCookie } from '@vault/modules/session';
 
 
@@ -72,5 +72,16 @@ export const AuthController: Record<string, RequestHandler> = {
         const { wasCurrent } = await AuthService.revokeSession(session.data.userId, ref, session.id);
         if (wasCurrent) clearSessionCookie(res);
         res.status(StatusCodes.NO_CONTENT).end();
+    }),
+
+    sendVerificationOtp: handle(async (req, res) => {
+        const result = await AuthService.sendVerificationOtp(currentSession(req).data.userId);
+        res.status(StatusCodes.OK).json({ sent: true, ...result });
+    }),
+
+    confirmVerificationOtp: handle(async (req, res) => {
+        const { otp } = req.body as VerifyEmailOtpBody;
+        const user = await AuthService.confirmVerificationOtp(currentSession(req).data.userId, otp);
+        res.status(StatusCodes.OK).json({ user });
     }),
 };

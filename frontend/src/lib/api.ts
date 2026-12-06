@@ -267,6 +267,8 @@ export const api = {
     me: () => request<{ user: PublicUser; csrfToken: string }>('/auth/me'),
     sessions: () => request<{ sessions: ActiveSession[] }>('/auth/sessions'),
     revokeSession: (ref: string) => request<void>(`/auth/sessions/${encodeURIComponent(ref)}`, { method: 'DELETE' }),
+    sendVerificationOtp: () => request<{ sent: boolean; expiresInSeconds: number }>('/auth/verify-email/send', { method: 'POST' }),
+    confirmVerificationOtp: (otp: string) => request<{ user: PublicUser }>('/auth/verify-email/confirm', { method: 'POST', body: { otp } }),
   },
   users: {
     tagAvailability: (tag: string) => request<{ available: boolean }>(`/users/tag-availability?tag=${encodeURIComponent(tag)}`),

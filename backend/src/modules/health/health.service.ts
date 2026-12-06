@@ -7,7 +7,11 @@ import { getDbStatus, pingDb } from '@vault/infra/db';
 import { getCacheDowntimeMs, getCacheStatus, pingCache } from '@vault/infra/cache';
 
 const PING_TIMEOUT_MS = 1500;
+const HEALTH_CACHE_TTL_MS = 60_000;
 const BYTES_PER_MB = 1024 * 1024;
+
+let cachedReport: { report: IHealthReport; expiresAt: number } | null = null;
+let inFlightReport: Promise<IHealthReport> | null = null;
 
 const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> =>
     new Promise((resolve, reject) => {
@@ -56,48 +60,64 @@ export const HealthService = {
     /**
      * Database down = the API can't work (down). Cache down = routes that use sessions fail with
      * 503, signing down = signing fails; in both cases the rest still works (degraded).
+     * Caches the report for 30 seconds and deduplicates concurrent in-flight checks.
      */
     async getReport(): Promise<IHealthReport> {
-        const dbState = getDbStatus();
-        const cacheState = getCacheStatus();
-
-        const [database, cache, signing, storage] = await Promise.all([
-            runCheck(dbState, dbState === 'connected', pingDb),
-            runCheck(cacheState, cacheState === 'ready', pingCache),
-            checkSigning(),
-            // Storage has no connection-state flag to check first like the others, so it always pings live.
-            runCheck('unknown', true, pingStorage),
-        ]);
-
-        if (cache.status === 'down') {
-            const downForMs = getCacheDowntimeMs();
-            if (downForMs !== null) cache.downForMs = downForMs;
+        const now = Date.now();
+        if (cachedReport && now < cachedReport.expiresAt) {
+            return cachedReport.report;
+        }
+        if (inFlightReport) {
+            return inFlightReport;
         }
 
-        let status: HealthStatus = 'ok';
-        if (database.status === 'down') status = 'down';
-        else if (cache.status === 'down' || signing.status === 'down' || storage.status === 'down') status = 'degraded';
+        inFlightReport = (async () => {
+            const dbState = getDbStatus();
+            const cacheState = getCacheStatus();
 
-        const report: IHealthReport = {
-            status,
-            service: ServerConfig.SERVICE_NAME,
-            timestamp: new Date().toISOString(),
-            uptime: Math.round(process.uptime()),
-            checks: { database, cache, signing, storage },
-        };
+            const [database, cache, signing, storage] = await Promise.all([
+                runCheck(dbState, dbState === 'connected', pingDb),
+                runCheck(cacheState, cacheState === 'ready', pingCache),
+                checkSigning(),
+                // Storage has no connection-state flag to check first like the others, so it always pings live.
+                runCheck('unknown', true, pingStorage),
+            ]);
 
-        if (ServerConfig.NODE_ENV !== 'production') {
-            const memory = process.memoryUsage();
-            report.runtime = {
-                environment: ServerConfig.NODE_ENV,
-                nodeVersion: process.version,
-                memoryMb: {
-                    rss: Math.round(memory.rss / BYTES_PER_MB),
-                    heapUsed: Math.round(memory.heapUsed / BYTES_PER_MB),
-                },
+            if (cache.status === 'down') {
+                const downForMs = getCacheDowntimeMs();
+                if (downForMs !== null) cache.downForMs = downForMs;
+            }
+
+            let status: HealthStatus = 'ok';
+            if (database.status === 'down') status = 'down';
+            else if (cache.status === 'down' || signing.status === 'down' || storage.status === 'down') status = 'degraded';
+
+            const report: IHealthReport = {
+                status,
+                service: ServerConfig.SERVICE_NAME,
+                timestamp: new Date().toISOString(),
+                uptime: Math.round(process.uptime()),
+                checks: { database, cache, signing, storage },
             };
-        }
 
-        return report;
+            if (ServerConfig.NODE_ENV !== 'production') {
+                const memory = process.memoryUsage();
+                report.runtime = {
+                    environment: ServerConfig.NODE_ENV,
+                    nodeVersion: process.version,
+                    memoryMb: {
+                        rss: Math.round(memory.rss / BYTES_PER_MB),
+                        heapUsed: Math.round(memory.heapUsed / BYTES_PER_MB),
+                    },
+                };
+            }
+
+            cachedReport = { report, expiresAt: Date.now() + HEALTH_CACHE_TTL_MS };
+            return report;
+        })().finally(() => {
+            inFlightReport = null;
+        });
+
+        return inFlightReport;
     },
 };
