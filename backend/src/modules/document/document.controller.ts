@@ -147,12 +147,28 @@ export const DocumentController: Record<string, RequestHandler> = {
         res.status(StatusCodes.OK).send(bytes);
     }),
 
+    deleteDocument: handle(async (req, res) => {
+        const { documentId } = parse(documentParamsSchema, req.params) as DocumentParams;
+        const result = await DocumentService.deleteDocument(documentId, session(req).data.userId);
+        res.status(StatusCodes.OK).json(result);
+    }),
+
+    deleteVersion: handle(async (req, res) => {
+        const { documentId, versionId } = parse(versionParamsSchema, req.params) as VersionParams;
+        const result = await DocumentService.deleteVersion(documentId, versionId, session(req).data.userId);
+        res.status(StatusCodes.OK).json(result);
+    }),
+
     /** Public: verification must work for anyone holding a copy of the document, not just its owner. */
     verify: handle(async (req, res) => {
         if (!req.file) throw new CustomError('A file is required', StatusCodes.BAD_REQUEST);
         const { documentId, versionId } = parse(versionParamsSchema, req.params) as VersionParams;
-        const result = await DocumentVerifyService.verify(documentId, versionId, req.file.buffer, req.session?.data.userId);
-        res.status(StatusCodes.OK).json(result);
+        try {
+            const result = await DocumentVerifyService.verify(documentId, versionId, req.file.buffer, req.session?.data.userId);
+            res.status(StatusCodes.OK).json(result);
+        } finally {
+            req.file.buffer.fill(0);
+        }
     }),
 
     verifyMiddleware: fileUpload as RequestHandler,

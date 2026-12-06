@@ -110,4 +110,26 @@ export const DocumentRepository = {
         ).exec();
         return doc ? toVersionRecord(doc.toObject()) : null;
     },
+
+    async deleteVersion(documentId: string, versionId: string, ownerId: string): Promise<boolean> {
+        const res = await DocumentVersionModel.deleteOne({ _id: versionId, documentId, ownerId }).exec();
+        return res.deletedCount > 0;
+    },
+
+    async syncLatestVersion(documentId: string): Promise<IDocumentRecord | null> {
+        const newest = await DocumentVersionModel.findOne({ documentId }).sort({ versionNumber: -1 }).exec();
+        if (!newest) return null;
+        const doc = await DocumentModel.findByIdAndUpdate(
+            documentId,
+            { $set: { latestVersionNumber: newest.versionNumber, latestVersionId: newest._id } },
+            { new: true },
+        ).exec();
+        return doc ? toDocumentRecord(doc.toObject()) : null;
+    },
+
+    async deleteDocumentAndVersions(documentId: string, ownerId: string): Promise<boolean> {
+        await DocumentVersionModel.deleteMany({ documentId, ownerId }).exec();
+        const res = await DocumentModel.deleteOne({ _id: documentId, ownerId }).exec();
+        return res.deletedCount > 0;
+    },
 };

@@ -73,4 +73,18 @@ export const ProofRepository = {
 		const docs = await ProofModel.find({ documentId }).sort({ createdAt: -1 }).exec();
 		return docs.map((d) => toProofRecord(d.toObject()));
 	},
+
+	async deleteByVersion(versionId: string): Promise<void> {
+		await Promise.all([
+			SegmentIndexModel.deleteMany({ versionId }).exec(),
+			ProofModel.deleteMany({ versionId }).exec(),
+		]);
+	},
+
+	async deleteByDocument(documentId: string, versionIds: string[]): Promise<void> {
+		await Promise.all([
+			versionIds.length > 0 ? SegmentIndexModel.deleteMany({ versionId: { $in: versionIds } }).exec() : Promise.resolve(),
+			ProofModel.deleteMany({ documentId }).exec(),
+		]);
+	},
 };

@@ -16,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   UploadCloud,
   Wifi,
   XCircle,
@@ -229,7 +230,7 @@ export function DashboardPage() {
   );
 }
 
-function DocumentRow({ document }: { document: VaultDocument }) {
+function DocumentRow({ document, onDelete }: { document: VaultDocument; onDelete?: (doc: VaultDocument) => void }) {
   return (
     <div className="document-row">
       <Link to={`/app/documents/${document.documentId}`} className="document-row-link">
@@ -246,7 +247,11 @@ function DocumentRow({ document }: { document: VaultDocument }) {
         </div>
       </Link>
       <div className="document-row-actions">
-        <CopyButton value={document.documentId} label="Copy document ID" toastMessage="Document ID copied" />
+        <CopyButton
+          value={`${window.location.origin}/verify/${document.documentId}/${document.latestVersionId}`}
+          label="Copy verification link"
+          toastMessage="Verification link copied"
+        />
         <Link
           to={`/proof/${document.documentId}/${document.latestVersionId}`}
           className="button button-quiet button-small"
@@ -268,6 +273,17 @@ function DocumentRow({ document }: { document: VaultDocument }) {
         >
           <Plus size={14} /> New version
         </Link>
+        {onDelete ? (
+          <button
+            type="button"
+            className="icon-button"
+            onClick={() => onDelete(document)}
+            aria-label={`Delete ${document.displayName}`}
+            title="Delete document and all versions"
+          >
+            <Trash2 size={15} />
+          </button>
+        ) : null}
       </div>
     </div>
   );
@@ -277,6 +293,29 @@ export function DocumentsPage() {
   const { data, busy, error, reload } = useLoad(() => api.documents.list(), []);
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<'updated_desc' | 'updated_asc' | 'name_asc' | 'versions_desc'>('updated_desc');
+  const [deleteTarget, setDeleteTarget] = useState<VaultDocument | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const fresh = useFreshAuth();
+  const { notify } = useToast();
+
+  async function confirmDeleteDocument() {
+    if (!deleteTarget) return;
+    setDeleteBusy(true);
+    setDeleteError('');
+    try {
+      await fresh.run(async () => {
+        await api.documents.deleteDocument(deleteTarget.documentId);
+      });
+      notify('Document and all versions deleted', 'success');
+      setDeleteTarget(null);
+      reload();
+    } catch (cause) {
+      setDeleteError(errorMessage(cause, 'Could not delete document.'));
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
 
   const documents = data?.documents || [];
   const filtered = useMemo(() => {
@@ -343,7 +382,7 @@ export function DocumentsPage() {
       ) : error ? null : filtered.length ? (
         <div className="document-list">
           {filtered.map((document) => (
-            <DocumentRow key={document.documentId} document={document} />
+            <DocumentRow key={document.documentId} document={document} onDelete={setDeleteTarget} />
           ))}
         </div>
       ) : (
@@ -360,6 +399,30 @@ export function DocumentsPage() {
           }
         />
       )}
+      {deleteTarget ? (
+        <Modal
+          title="Delete document"
+          onClose={() => !deleteBusy && setDeleteTarget(null)}
+          footer={
+            <>
+              <Button variant="quiet" onClick={() => setDeleteTarget(null)} disabled={deleteBusy}>
+                Cancel
+              </Button>
+              <Button variant="danger" onClick={() => void confirmDeleteDocument()} loading={deleteBusy}>
+                <Trash2 size={15} /> Delete document
+              </Button>
+            </>
+          }
+        >
+          <p>
+            Permanently delete <strong>{deleteTarget.displayName}</strong> and all {deleteTarget.latestVersionNumber}{' '}
+            {deleteTarget.latestVersionNumber === 1 ? 'version' : 'versions'}? This removes the signed proofs and
+            wipes the stored PDFs from Vault storage.
+          </p>
+          {deleteError ? <Notice kind="error">{deleteError}</Notice> : null}
+        </Modal>
+      ) : null}
+      {fresh.dialog}
     </>
   );
 }
@@ -692,6 +755,57 @@ export function DocumentDetailPage() {
   const [documentName, setDocumentName] = useState('');
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
+  const [deleteDocOpen, setDeleteDocOpen] = useState(false);
+  const [deleteVersionTarget, setDeleteVersionTarget] = useState<DocumentVersion | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const navigate = useNavigate();
+  const fresh = useFreshAuth();
+  const { notify } = useToast();
+
+  async function confirmDeleteDocument() {
+    setDeleteBusy(true);
+    setDeleteError('');
+    try {
+      await fresh.run(async () => {
+        await api.documents.deleteDocument(documentId);
+      });
+      notify('Document and all versions deleted', 'success');
+      navigate('/app/documents');
+    } catch (cause) {
+      setDeleteError(errorMessage(cause, 'Could not delete document.'));
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  async function confirmDeleteVersion() {
+    if (!deleteVersionTarget) return;
+    setDeleteBusy(true);
+    setDeleteError('');
+    try {
+      let deletedDocument = false;
+      await fresh.run(async () => {
+        const res = await api.documents.deleteVersion(documentId, deleteVersionTarget.versionId);
+        deletedDocument = res.deletedDocument;
+      });
+      notify('Version deleted', 'success');
+      if (deletedDocument) {
+        navigate('/app/documents');
+        return;
+      }
+      setVersionsState((prev) =>
+        prev
+          ? { versions: prev.versions.filter((v) => v.versionId !== deleteVersionTarget.versionId) }
+          : prev,
+      );
+      setDeleteVersionTarget(null);
+    } catch (cause) {
+      setDeleteError(errorMessage(cause, 'Could not delete version.'));
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
 
   useEffect(() => {
     let live = true;
@@ -731,9 +845,20 @@ export function DocumentDetailPage() {
         title={newest ? documentName : 'Document details'}
         description="Versions are kept as separate signed records. The history is append-only."
         action={
-          <Link className="button button-primary" to={`/app/documents/new?documentId=${documentId}`}>
-            <Plus size={16} /> Add version
-          </Link>
+          <>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setDeleteError('');
+                setDeleteDocOpen(true);
+              }}
+            >
+              <Trash2 size={16} /> Delete document
+            </Button>
+            <Link className="button button-primary" to={`/app/documents/new?documentId=${documentId}`}>
+              <Plus size={16} /> Add version
+            </Link>
+          </>
         }
       />
       {error ? <Notice kind="error">{error}</Notice> : null}
@@ -776,6 +901,17 @@ export function DocumentDetailPage() {
                     <code>{version.sha256}</code>
                     <CopyButton value={version.sha256} label="Copy SHA-256" toastMessage="SHA-256 hash copied" />
                   </div>
+                  <div className="version-hash">
+                    <span>VERIFY LINK</span>
+                    <code style={{ flex: 1, minWidth: 0, wordBreak: 'break-all' }}>
+                      {`${window.location.origin}/verify/${documentId}/${version.versionId}`}
+                    </code>
+                    <CopyButton
+                      value={`${window.location.origin}/verify/${documentId}/${version.versionId}`}
+                      label="Copy verification link"
+                      toastMessage="Verification link copied"
+                    />
+                  </div>
                   <div style={{ display: 'flex', gap: '1.25rem', flexWrap: 'wrap', marginTop: '0.25rem' }}>
                     <Link className="text-link" to={`/app/documents/${documentId}/versions/${version.versionId}`}>
                       Open version <ArrowRight size={15} />
@@ -786,6 +922,17 @@ export function DocumentDetailPage() {
                     <Link className="text-link" to={`/proof/${documentId}/${version.versionId}`}>
                       Public proof <ArrowUpRight size={15} />
                     </Link>
+                    <button
+                      type="button"
+                      className="text-link"
+                      style={{ color: 'var(--danger)' }}
+                      onClick={() => {
+                        setDeleteError('');
+                        setDeleteVersionTarget(version);
+                      }}
+                    >
+                      <Trash2 size={15} /> Delete version
+                    </button>
                   </div>
                 </div>
               </article>
@@ -795,6 +942,53 @@ export function DocumentDetailPage() {
       ) : (
         <EmptyState title="No versions found" description="This document does not have any visible versions." />
       )}
+      {deleteDocOpen ? (
+        <Modal
+          title="Delete document"
+          onClose={() => !deleteBusy && setDeleteDocOpen(false)}
+          footer={
+            <>
+              <Button variant="quiet" onClick={() => setDeleteDocOpen(false)} disabled={deleteBusy}>
+                Cancel
+              </Button>
+              <Button variant="danger" onClick={() => void confirmDeleteDocument()} loading={deleteBusy}>
+                <Trash2 size={15} /> Delete document
+              </Button>
+            </>
+          }
+        >
+          <p>
+            Permanently delete <strong>{documentName || 'this document'}</strong> and all {versions.length}{' '}
+            {versions.length === 1 ? 'version' : 'versions'}? This removes all signed proofs and wipes the stored PDFs
+            from Vault storage.
+          </p>
+          {deleteError ? <Notice kind="error">{deleteError}</Notice> : null}
+        </Modal>
+      ) : null}
+      {deleteVersionTarget ? (
+        <Modal
+          title={`Delete Version ${deleteVersionTarget.versionNumber}`}
+          onClose={() => !deleteBusy && setDeleteVersionTarget(null)}
+          footer={
+            <>
+              <Button variant="quiet" onClick={() => setDeleteVersionTarget(null)} disabled={deleteBusy}>
+                Cancel
+              </Button>
+              <Button variant="danger" onClick={() => void confirmDeleteVersion()} loading={deleteBusy}>
+                <Trash2 size={15} /> Delete version
+              </Button>
+            </>
+          }
+        >
+          <p>
+            Permanently delete <strong>Version {deleteVersionTarget.versionNumber}</strong>? This removes its signed
+            proof and wipes the stored PDF from Vault storage.
+            {versions.length === 1 ? ' Because this is the only version, the document record will also be removed.' : ''}
+          </p>
+          {deleteError ? <Notice kind="error">{deleteError}</Notice> : null}
+        </Modal>
+      ) : null}
+      {fresh.dialog}
     </>
   );
 }
@@ -812,7 +1006,30 @@ export function VersionDetailPage() {
   const [preview, setPreview] = useState<Blob | null>(null);
   const [labelsDraft, setLabelsDraft] = useState<string[]>([]);
   const [labelsBusy, setLabelsBusy] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const navigate = useNavigate();
+  const fresh = useFreshAuth();
   const { notify } = useToast();
+
+  async function confirmDeleteVersion() {
+    setDeleteBusy(true);
+    setDeleteError('');
+    try {
+      let deletedDocument = false;
+      await fresh.run(async () => {
+        const res = await api.documents.deleteVersion(documentId, versionId);
+        deletedDocument = res.deletedDocument;
+      });
+      notify('Version deleted', 'success');
+      navigate(deletedDocument ? '/app/documents' : `/app/documents/${documentId}`);
+    } catch (cause) {
+      setDeleteError(errorMessage(cause, 'Could not delete version.'));
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
 
   const version = versions.find((item) => item.versionId === versionId);
 
@@ -947,6 +1164,17 @@ export function VersionDetailPage() {
             <Button onClick={download} loading={downloadBusy} disabled={!version?.storageAvailable}>
               <ArrowDownToLine size={16} /> Download PDF
             </Button>
+            {version ? (
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setDeleteError('');
+                  setDeleteOpen(true);
+                }}
+              >
+                <Trash2 size={16} /> Delete version
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -975,8 +1203,29 @@ export function VersionDetailPage() {
             <div className="version-overview-main">
               <span>FILE FINGERPRINT (SHA-256)</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <code style={{ flex: 1 }}>{version.sha256}</code>
+                <code style={{ flex: 1, minWidth: 0, wordBreak: 'break-all' }}>{version.sha256}</code>
                 <CopyButton value={version.sha256} label="Copy SHA-256" toastMessage="SHA-256 hash copied" />
+              </div>
+              <span>DOCUMENT ID</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <code style={{ flex: 1, minWidth: 0, wordBreak: 'break-all' }}>{documentId}</code>
+                <CopyButton value={documentId} label="Copy document ID" toastMessage="Document ID copied" />
+              </div>
+              <span>VERSION ID</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <code style={{ flex: 1, minWidth: 0, wordBreak: 'break-all' }}>{versionId}</code>
+                <CopyButton value={versionId} label="Copy version ID" toastMessage="Version ID copied" />
+              </div>
+              <span>VERIFICATION LINK</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <code style={{ flex: 1, minWidth: 0, wordBreak: 'break-all' }}>
+                  {`${window.location.origin}/verify/${documentId}/${versionId}`}
+                </code>
+                <CopyButton
+                  value={`${window.location.origin}/verify/${documentId}/${versionId}`}
+                  label="Copy verification link"
+                  toastMessage="Verification link copied"
+                />
               </div>
               <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.35rem' }}>
                 <Button variant="secondary" size="small" onClick={() => void copyVerifyLink()}>
@@ -1112,6 +1361,30 @@ export function VersionDetailPage() {
           </div>
         </>
       ) : null}
+      {deleteOpen && version ? (
+        <Modal
+          title={`Delete Version ${version.versionNumber}`}
+          onClose={() => !deleteBusy && setDeleteOpen(false)}
+          footer={
+            <>
+              <Button variant="quiet" onClick={() => setDeleteOpen(false)} disabled={deleteBusy}>
+                Cancel
+              </Button>
+              <Button variant="danger" onClick={() => void confirmDeleteVersion()} loading={deleteBusy}>
+                <Trash2 size={15} /> Delete version
+              </Button>
+            </>
+          }
+        >
+          <p>
+            Permanently delete <strong>Version {version.versionNumber}</strong>? This removes its signed proof and wipes
+            the stored PDF from Vault storage.
+            {versions.length === 1 ? ' Because this is the only version, the document record will also be removed.' : ''}
+          </p>
+          {deleteError ? <Notice kind="error">{deleteError}</Notice> : null}
+        </Modal>
+      ) : null}
+      {fresh.dialog}
     </>
   );
 }

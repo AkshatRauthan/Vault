@@ -190,6 +190,17 @@ export function VerifyResultsPage() {
   }, [fullscreen]);
 
   useEffect(() => {
+    return () => {
+      // Clear the uploaded candidate File reference from browser history state on exit.
+      const currentUsr = window.history.state?.usr;
+      if (currentUsr && typeof currentUsr === 'object' && 'file' in currentUsr && currentUsr.file) {
+        const { file: _dropped, ...restUsr } = currentUsr as Record<string, unknown>;
+        window.history.replaceState({ ...window.history.state, usr: restUsr }, '');
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     if (!result || !user) return;
     let live = true;
     // Original downloads are owner-only. For a signed-in owner, this unlocks the

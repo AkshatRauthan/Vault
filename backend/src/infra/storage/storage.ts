@@ -81,6 +81,15 @@ export const deleteDocument = async (path: string): Promise<void> => {
 	}
 };
 
+export const deleteDocuments = async (paths: string[]): Promise<void> => {
+	if (paths.length === 0) return;
+	const { error } = await bucket().remove(paths);
+	if (error) {
+		Logger.error('Storage batch delete failed', { count: paths.length, error: error.message });
+		throw new CustomError('Failed to delete documents from storage', StatusCodes.BAD_GATEWAY);
+	}
+};
+
 /**
  * Lightweight connectivity check for /api/health: fetches the bucket's own metadata rather than
  * listing objects, so it costs nothing proportional to how many documents are stored.

@@ -16,7 +16,7 @@ import {
 import { ChunkFingerprinter, canonicalBytes, type IFingerprintResult } from '@core/crypto';
 import { createDocumentHandlerRegistry, type IDocumentHandlerRegistry } from '@core/documents';
 
-import { uploadDocument } from '@vault/infra/storage';
+import { deleteDocument as removeStoredDocument, deleteDocuments as removeStoredDocuments, uploadDocument } from '@vault/infra/storage';
 import { IKeyContext, IKeyService } from '@vault/modules/keys';
 import { INewProofInput, IProofRecord, ProofRepository } from '@vault/modules/proof';
 
@@ -279,6 +279,40 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
             await documentRepository.advanceLatestVersion(document.documentId, versionNumber, versionId);
 
             return { accepted: true, document, version, manifest: signed.proof.manifest, proof };
+        },
+
+        async deleteDocument(documentId: string, ownerId: string) {
+            const document = await documentRepository.findDocumentById(documentId);
+            if (!document || document.ownerId !== ownerId) {
+                throw new CustomError('Document not found', StatusCodes.NOT_FOUND);
+            }
+            const versions = await documentRepository.listVersionsByDocument(documentId);
+            const paths = versions.map((v) => v.storagePath).filter((p): p is string => Boolean(p));
+            await removeStoredDocuments(paths);
+            await proofRepository.deleteByDocument(
+                documentId,
+                versions.map((v) => v.versionId),
+            );
+            await documentRepository.deleteDocumentAndVersions(documentId, ownerId);
+            return { deletedDocumentId: documentId, deletedVersionsCount: versions.length };
+        },
+
+        async deleteVersion(documentId: string, versionId: string, ownerId: string) {
+            const version = await documentRepository.findVersionById(documentId, versionId);
+            if (!version || version.ownerId !== ownerId) {
+                throw new CustomError('Document version not found', StatusCodes.NOT_FOUND);
+            }
+            if (version.storagePath) {
+                await removeStoredDocument(version.storagePath);
+            }
+            await proofRepository.deleteByVersion(versionId);
+            await documentRepository.deleteVersion(documentId, versionId, ownerId);
+            const updatedDoc = await documentRepository.syncLatestVersion(documentId);
+            if (!updatedDoc) {
+                await documentRepository.deleteDocumentAndVersions(documentId, ownerId);
+                return { deletedVersionId: versionId, deletedDocument: true };
+            }
+            return { deletedVersionId: versionId, deletedDocument: false, document: updatedDoc };
         },
     };
 };

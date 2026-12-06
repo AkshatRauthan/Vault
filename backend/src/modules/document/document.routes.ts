@@ -40,6 +40,20 @@ documentRouter.patch(
     DocumentController.updateLabels
 );
 
+documentRouter.delete(
+    '/:documentId',
+    requireSession,
+    requireFreshAuth(),
+    DocumentController.deleteDocument,
+);
+
+documentRouter.delete(
+    '/:documentId/versions/:versionId',
+    requireSession,
+    requireFreshAuth(),
+    DocumentController.deleteVersion,
+);
+
 // Public: a proof must be inspectable and verifiable by anyone holding it, without a Vault account.
 documentRouter.get(
     '/:documentId/versions/:versionId/proof',

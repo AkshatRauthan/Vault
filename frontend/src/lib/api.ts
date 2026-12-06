@@ -285,6 +285,16 @@ export const api = {
         `/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/labels`,
         { method: 'PATCH', body: { labels } },
       ),
+    deleteDocument: (documentId: string) =>
+      request<{ deletedDocumentId: string; deletedVersionsCount: number }>(
+        `/documents/${encodeURIComponent(documentId)}`,
+        { method: 'DELETE' },
+      ),
+    deleteVersion: (documentId: string, versionId: string) =>
+      request<{ deletedVersionId: string; deletedDocument: boolean }>(
+        `/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}`,
+        { method: 'DELETE' },
+      ),
   },
   keys: {
     mine: () => request<{ keys: KeyVersion[] }>('/keys/me'),
