@@ -6,6 +6,7 @@ interface IDocumentVersionDoc {
     documentId: string;
     versionNumber: number;
     ownerId: string;
+    orgId?: string;
     mediaType: string;
     sizeBytes: number;
     sha256: string;
@@ -26,6 +27,7 @@ const documentVersionSchema = new Schema<IDocumentVersionDoc>(
         versionNumber: { type: Number, required: true, immutable: true },
         // Denormalized from the owning Document so authorization checks need no join.
         ownerId: { type: String, required: true, immutable: true },
+        orgId: { type: String, immutable: true },
         mediaType: { type: String, required: true, immutable: true },
         sizeBytes: { type: Number, required: true, immutable: true },
         sha256: { type: String, required: true, immutable: true },

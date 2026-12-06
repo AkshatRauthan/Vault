@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Archive,
   ArrowUpRight,
+  Building2,
   FilePlus2,
   Files,
   Fingerprint,
@@ -11,14 +12,16 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  PenTool,
   RefreshCw,
   Settings2,
   UserRound,
   X,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
+import { useWorkspace } from '../workspace/WorkspaceContext';
 import { useTheme } from '../theme/ThemeContext';
-import { Button, Notice } from './UI';
+import { Avatar, Button, Notice } from './UI';
 import { ThemeToggle } from './ThemeToggle';
 import { errorMessage } from '../lib/format';
 
@@ -163,6 +166,8 @@ const mainNav = [
   { to: '/app', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/app/documents', label: 'Documents', icon: Files },
   { to: '/app/documents/new', label: 'Upload & sign', icon: FilePlus2 },
+  { to: '/app/requests', label: 'Requests', icon: PenTool },
+  { to: '/app/organisations', label: 'Organisations', icon: Building2 },
 ];
 
 const settingsNav = [
@@ -174,6 +179,7 @@ const settingsNav = [
 
 export function AppShell() {
   const { user, signOut } = useAuth();
+  const { activeOrgId, organisations, setActiveOrgId } = useWorkspace();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   const navigate = useNavigate();
@@ -242,7 +248,7 @@ export function AppShell() {
         </nav>
         <div className="sidebar-bottom">
           <div className="user-chip">
-            <div className="avatar">{user?.name?.slice(0, 1).toUpperCase() || 'V'}</div>
+            <Avatar name={user?.name || 'Vault'} src={user?.avatarUrl} />
             <div className="user-chip-copy">
               <strong>{user?.name}</strong>
               <span>@{user?.tag}</span>
@@ -272,7 +278,21 @@ export function AppShell() {
             <span className="sr-only">Toggle navigation</span>
           </button>
           <div className="topbar-context">
-            <span className="topbar-dot" /> Private workspace
+            <span className="topbar-dot" />
+            <select
+              aria-label="Active workspace"
+              className="sort-select"
+              style={{ border: 'none', background: 'transparent', padding: '0.15rem 0.35rem', fontWeight: 600 }}
+              value={activeOrgId}
+              onChange={(e) => setActiveOrgId(e.target.value)}
+            >
+              <option value="">Private workspace</option>
+              {organisations.map((org) => (
+                <option key={org.orgId} value={org.orgId}>
+                  {org.name} ({org.role})
+                </option>
+              ))}
+            </select>
           </div>
           <div className="topbar-right">
             <Link to="/verify" className="button button-quiet button-small">
@@ -281,7 +301,7 @@ export function AppShell() {
             <ThemeToggle />
             <div className="topbar-user">
               <span>{user?.name}</span>
-              <div className="avatar avatar-small">{user?.name?.slice(0, 1).toUpperCase() || 'V'}</div>
+              <Avatar name={user?.name || 'Vault'} src={user?.avatarUrl} small />
             </div>
           </div>
         </header>

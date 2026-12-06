@@ -22,9 +22,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
-import { api, type ActiveSession, type DocumentVersion, type KeyVersion, type ProofBundle, type VaultDocument } from '../lib/api';
+import { useWorkspace } from '../workspace/WorkspaceContext';
+import { api, type ActiveSession, type DocumentVersion, type KeyVersion, type OrgMember, type ProofBundle, type SignatureRequest, type VaultDocument } from '../lib/api';
 import { browserLabel, errorMessage, formatBytes, formatDate, shortId, titleCase } from '../lib/format';
-import { Button, CopyButton, EmptyState, Field, LabelChipInput, Modal, Notice, PageHeading, Spinner, Status } from '../components/UI';
+import { Avatar, Button, CopyButton, EmptyState, Field, LabelChipInput, Modal, Notice, PageHeading, Spinner, Status } from '../components/UI';
 import { ThemeSegmentedControl } from '../components/ThemeToggle';
 import { PdfEvidenceViewer } from '../components/PdfEvidenceViewer';
 import { useFreshAuth } from '../components/useFreshAuth';
@@ -67,8 +68,9 @@ function keyDisplayName(key: Pick<KeyVersion, 'name' | 'keyId' | 'keyVersion'>):
 
 export function DashboardPage() {
   const { user } = useAuth();
-  const docs = useLoad(() => api.documents.list(), []);
-  const keysState = useLoad(() => api.keys.mine(), []);
+  const { activeOrgId, activeOrg } = useWorkspace();
+  const docs = useLoad(() => api.documents.list(activeOrgId || undefined), [activeOrgId]);
+  const keysState = useLoad(() => api.keys.mine(activeOrgId || undefined), [activeOrgId]);
   const health = useLoad<any>(() => api.health(), []);
 
   const documents = docs.data?.documents || [];
@@ -84,9 +86,13 @@ export function DashboardPage() {
   return (
     <>
       <PageHeading
-        eyebrow="WORKSPACE"
+        eyebrow={activeOrg ? `ORGANISATION · ${activeOrg.name.toUpperCase()}` : 'WORKSPACE'}
         title={`Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'}, ${user?.name?.split(' ')[0] || 'there'}.`}
-        description="Your documents, signatures and proof records in one place."
+        description={
+          activeOrg
+            ? `Shared documents and proof records for ${activeOrg.name}.`
+            : 'Your documents, signatures and proof records in one place.'
+        }
         action={
           <Link className="button button-primary" to="/app/documents/new">
             <Plus size={16} /> Sign a PDF
@@ -290,7 +296,8 @@ function DocumentRow({ document, onDelete }: { document: VaultDocument; onDelete
 }
 
 export function DocumentsPage() {
-  const { data, busy, error, reload } = useLoad(() => api.documents.list(), []);
+  const { activeOrgId, activeOrg } = useWorkspace();
+  const { data, busy, error, reload } = useLoad(() => api.documents.list(activeOrgId || undefined), [activeOrgId]);
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<'updated_desc' | 'updated_asc' | 'name_asc' | 'versions_desc'>('updated_desc');
   const [deleteTarget, setDeleteTarget] = useState<VaultDocument | null>(null);
@@ -430,8 +437,9 @@ export function DocumentsPage() {
 export function UploadPage() {
   const [params] = useSearchParams();
   const initialDocId = params.get('documentId') || '';
-  const docsState = useLoad(() => api.documents.list(), []);
-  const keysState = useLoad(() => api.keys.mine(), []);
+  const { activeOrgId, activeOrg } = useWorkspace();
+  const docsState = useLoad(() => api.documents.list(activeOrgId || undefined), [activeOrgId]);
+  const keysState = useLoad(() => api.keys.mine(activeOrgId || undefined), [activeOrgId]);
   const documents = docsState.data?.documents || [];
   const activeKeys = useMemo(
     () => (keysState.data?.keys || []).filter((k) => k.status === 'active'),
@@ -515,6 +523,9 @@ export function UploadPage() {
         form.append('documentId', selectedDocId);
       } else {
         form.append('displayName', displayName.trim());
+        if (activeOrgId) {
+          form.append('orgId', activeOrgId);
+        }
       }
       if (labels.length > 0) {
         form.append('labels', JSON.stringify(labels));
@@ -557,12 +568,14 @@ export function UploadPage() {
   return (
     <>
       <PageHeading
-        eyebrow={mode === 'version' ? 'NEW DOCUMENT VERSION' : 'NEW SIGNED RECORD'}
+        eyebrow={mode === 'version' ? 'NEW DOCUMENT VERSION' : activeOrg ? `NEW RECORD · ${activeOrg.name.toUpperCase()}` : 'NEW SIGNED RECORD'}
         title={mode === 'version' ? 'Add a version' : 'Upload and sign'}
         description={
           mode === 'version'
             ? 'A new version gets its own signature and proof. Earlier versions stay unchanged.'
-            : 'Choose a PDF to create a signed document record.'
+            : activeOrg
+              ? `Choose a PDF to create a shared signed record in ${activeOrg.name}.`
+              : 'Choose a PDF to create a signed document record.'
         }
       />
       <div className="upload-layout">
@@ -807,10 +820,12 @@ export function DocumentDetailPage() {
     }
   }
 
+  const { activeOrgId } = useWorkspace();
+
   useEffect(() => {
     let live = true;
     setBusy(true);
-    Promise.all([api.documents.versions(documentId), api.documents.list()])
+    Promise.all([api.documents.versions(documentId), api.documents.list(activeOrgId || undefined)])
       .then(([result, listing]) => {
         if (live) {
           setVersionsState(result);
@@ -1009,6 +1024,12 @@ export function VersionDetailPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [cosignRequests, setCosignRequests] = useState<SignatureRequest[]>([]);
+  const [orgMembers, setOrgMembers] = useState<OrgMember[]>([]);
+  const [cosignIdentifier, setCosignIdentifier] = useState('');
+  const [cosignNote, setCosignNote] = useState('');
+  const [cosignBusy, setCosignBusy] = useState(false);
+  const { user } = useAuth();
   const navigate = useNavigate();
   const fresh = useFreshAuth();
   const { notify } = useToast();
@@ -1041,10 +1062,24 @@ export function VersionDetailPage() {
     let live = true;
     setBusy(true);
     Promise.all([api.documents.versions(documentId), api.documents.proof(documentId, versionId)])
-      .then(([v, p]) => {
+      .then(async ([v, p]) => {
         if (!live) return;
         setVersions(v.versions);
         setProof(p);
+        const found = v.versions.find((item) => item.versionId === versionId);
+        if (found?.orgId) {
+          const [reqs, orgDetails] = await Promise.all([
+            api.cosign.forVersion(documentId, versionId).catch(() => ({ requests: [] })),
+            api.organisations.getDetails(found.orgId).catch(() => ({ members: [] })),
+          ]);
+          if (live) {
+            setCosignRequests(reqs.requests);
+            setOrgMembers(orgDetails.members);
+          }
+        } else {
+          setCosignRequests([]);
+          setOrgMembers([]);
+        }
       })
       .catch((cause) => {
         if (live) setError(errorMessage(cause));
@@ -1107,6 +1142,38 @@ export function VersionDetailPage() {
       notify('Shareable verify link copied', 'success');
     } catch {
       notify('Could not copy link', 'error');
+    }
+  }
+
+  async function sendCosignRequest(event: React.FormEvent) {
+    event.preventDefault();
+    if (!cosignIdentifier.trim()) return;
+    setCosignBusy(true);
+    try {
+      const res = await api.cosign.createRequest({
+        documentId,
+        versionId,
+        identifier: cosignIdentifier.trim(),
+        ...(cosignNote.trim() ? { note: cosignNote.trim() } : {}),
+      });
+      setCosignRequests((prev) => [...prev, res.request]);
+      setCosignIdentifier('');
+      setCosignNote('');
+      notify('Co-signature request sent', 'success');
+    } catch (cause) {
+      notify(errorMessage(cause, 'Could not send co-signature request.'), 'error');
+    } finally {
+      setCosignBusy(false);
+    }
+  }
+
+  async function cancelCosignRequest(requestId: string) {
+    try {
+      await api.cosign.cancelRequest(requestId);
+      setCosignRequests((prev) => prev.filter((r) => r.requestId !== requestId));
+      notify('Co-signature request cancelled', 'success');
+    } catch (cause) {
+      notify(errorMessage(cause, 'Could not cancel request.'), 'error');
     }
   }
 
@@ -1359,6 +1426,80 @@ export function VersionDetailPage() {
               </Link>
             </section>
           </div>
+
+          {version.orgId ? (
+            <section className="proof-section" style={{ marginTop: '1.25rem' }}>
+              <div className="eyebrow">CO-SIGNING</div>
+              <h2>Organisation co-signers</h2>
+              <p>Invite teammates in this organisation to add their personal Ed25519 signature to this version.</p>
+              <form className="form-stack" onSubmit={sendCosignRequest} style={{ marginTop: '0.5rem' }}>
+                <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <select
+                    className="sort-select"
+                    value={cosignIdentifier}
+                    onChange={(e) => setCosignIdentifier(e.target.value)}
+                    aria-label="Select organisation member"
+                  >
+                    <option value="">Select an org member…</option>
+                    {orgMembers
+                      .filter((m) => m.userId !== user?.userId)
+                      .map((m) => (
+                        <option key={m.userId} value={m.userId}>
+                          {m.name} (@{m.tag})
+                        </option>
+                      ))}
+                  </select>
+                  <input
+                    style={{ flex: 1, minWidth: 180 }}
+                    placeholder="Optional note (e.g. Please review & sign)"
+                    value={cosignNote}
+                    onChange={(e) => setCosignNote(e.target.value)}
+                    maxLength={240}
+                  />
+                  <Button type="submit" size="small" loading={cosignBusy} disabled={!cosignIdentifier.trim()}>
+                    Request co-signature
+                  </Button>
+                </div>
+              </form>
+              {cosignRequests.length ? (
+                <div className="document-list" style={{ marginTop: '0.75rem' }}>
+                  {cosignRequests.map((req) => (
+                    <div className="document-row" key={req.requestId}>
+                      <div className="document-row-link" style={{ cursor: 'default' }}>
+                        <Avatar name={req.signerName} src={req.signerAvatarUrl} small />
+                        <div className="document-row-main">
+                          <strong>
+                            {req.signerName} <span style={{ fontWeight: 400, color: 'var(--mut)' }}>@{req.signerTag}</span>
+                          </strong>
+                          <span>
+                            {req.status === 'signed' && req.signedAt
+                              ? `Co-signed ${formatDate(req.signedAt, true)}`
+                              : req.note || `Requested ${formatDate(req.createdAt, true)}`}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="document-row-actions">
+                        <Status state={req.status === 'signed' ? 'ok' : req.status === 'pending' ? 'warning' : 'neutral'}>
+                          {req.status}
+                        </Status>
+                        {req.status === 'pending' ? (
+                          <button
+                            type="button"
+                            className="icon-button"
+                            onClick={() => void cancelCosignRequest(req.requestId)}
+                            aria-label={`Cancel request for ${req.signerName}`}
+                            title="Cancel request"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </section>
+          ) : null}
         </>
       ) : null}
       {deleteOpen && version ? (
@@ -1390,7 +1531,8 @@ export function VersionDetailPage() {
 }
 
 export function KeysPage() {
-  const state = useLoad(() => api.keys.mine(), []);
+  const { activeOrgId, activeOrg } = useWorkspace();
+  const state = useLoad(() => api.keys.mine(activeOrgId || undefined), [activeOrgId]);
   const keys = state.data?.keys || [];
   const activeKeys = keys.filter((key) => key.status === 'active');
   const [modal, setModal] = useState<'create' | 'edit' | 'rotate' | 'revoke' | null>(null);
@@ -1459,19 +1601,20 @@ export function KeysPage() {
         await api.keys.create({
           ...(cleanName ? { name: cleanName } : {}),
           ...(keyTags.length ? { tags: keyTags } : {}),
+          ...(activeOrgId ? { orgId: activeOrgId } : {}),
         });
         setMessage(`Created new active signing key${cleanName ? ` "${cleanName}"` : ''}.`);
         notify('New signing key created', 'success');
       }
       if (modal === 'rotate' && targetKey) {
-        await api.keys.rotate(targetKey.keyId);
+        await api.keys.rotate(targetKey.keyId, activeOrgId || undefined);
         setMessage(
           `Rotated "${keyDisplayName(targetKey)}". A new version is now active and the previous version remains available for historical proofs.`,
         );
         notify('Signing key rotated', 'success');
       }
       if (modal === 'revoke' && targetKey) {
-        await api.keys.revoke(reason, targetKey.keyId);
+        await api.keys.revoke(reason, targetKey.keyId, activeOrgId || undefined);
         setMessage(`Revoked "${keyDisplayName(targetKey)}" and activated a replacement key version.`);
         notify('Signing key revoked and replaced', 'success');
       }
@@ -1485,6 +1628,7 @@ export function KeysPage() {
         await api.keys.update(targetKey.keyId, {
           name: keyName.trim(),
           tags: keyTags,
+          ...(activeOrgId ? { orgId: activeOrgId } : {}),
         });
         setMessage(`Updated "${keyName.trim() || keyDisplayName(targetKey)}".`);
         notify('Signing key updated', 'success');
@@ -1792,7 +1936,38 @@ export function ProfilePage() {
   const [otpSendBusy, setOtpSendBusy] = useState(false);
   const [otpVerifyBusy, setOtpVerifyBusy] = useState(false);
   const [otpError, setOtpError] = useState('');
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState('');
   const { notify } = useToast();
+
+  async function handleAvatarChange(file: File | null) {
+    if (!file) return;
+    setAvatarBusy(true);
+    setAvatarError('');
+    try {
+      const res = await api.users.uploadAvatar(file);
+      updateUser(res.user);
+      notify('Avatar updated', 'success');
+    } catch (cause) {
+      setAvatarError(errorMessage(cause, 'Could not upload avatar.'));
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
+  async function handleAvatarRemove() {
+    setAvatarBusy(true);
+    setAvatarError('');
+    try {
+      const res = await api.users.deleteAvatar();
+      updateUser(res.user);
+      notify('Avatar removed', 'success');
+    } catch (cause) {
+      setAvatarError(errorMessage(cause, 'Could not remove avatar.'));
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
 
   async function sendOtp() {
     setOtpSendBusy(true);
@@ -1858,6 +2033,31 @@ export function ProfilePage() {
           <div className="eyebrow">IDENTITY</div>
           <h2>Public profile</h2>
           <p>Details attached to your signed document records.</p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+            <Avatar name={user?.name || 'Vault'} src={user?.avatarUrl} size={56} />
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <label className="button button-secondary button-small" style={{ cursor: avatarBusy ? 'wait' : 'pointer' }}>
+                {avatarBusy ? 'Uploading…' : user?.avatarUrl ? 'Change avatar' : 'Upload avatar'}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  style={{ display: 'none' }}
+                  disabled={avatarBusy}
+                  onChange={(e) => {
+                    const next = e.target.files?.[0] || null;
+                    e.target.value = '';
+                    void handleAvatarChange(next);
+                  }}
+                />
+              </label>
+              {user?.avatarUrl ? (
+                <Button variant="quiet" size="small" onClick={() => void handleAvatarRemove()} loading={avatarBusy}>
+                  Remove
+                </Button>
+              ) : null}
+            </div>
+          </div>
+          {avatarError ? <Notice kind="error">{avatarError}</Notice> : null}
           <form className="form-stack" onSubmit={submit}>
             <Field
               label="Display name"

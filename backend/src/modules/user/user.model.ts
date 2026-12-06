@@ -12,6 +12,8 @@ export interface IUser {
     /** Optional so OAuth-only users (Google, later) can exist without a password. */
     passwordHash?: string;
     isVerified: boolean;
+    avatarPath?: string;
+    avatarUpdatedAt?: Date;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -53,6 +55,10 @@ const userSchema = new Schema<IUser>(
         passwordHash: { type: String, select: false },
 
         isVerified: { type: Boolean, default: false },
+
+        avatarPath: { type: String },
+
+        avatarUpdatedAt: { type: Date },
     },
     {
         timestamps: true,

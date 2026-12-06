@@ -6,6 +6,7 @@ export interface IDocumentVersionRecord {
     documentId: string;
     versionNumber: number;
     ownerId: string;
+    orgId?: string;
     mediaType: string;
     sizeBytes: number;
     sha256: string;
@@ -28,6 +29,7 @@ export interface INewDocumentVersionInput {
     versionId: string;
     documentId: string;
     ownerId: string;
+    orgId?: string;
     mediaType: string;
     sizeBytes: number;
     sha256: string;
@@ -43,6 +45,7 @@ export interface INewDocumentVersionInput {
 export interface IDocumentRecord {
     documentId: string;
     ownerId: string;
+    orgId?: string;
     displayName: string;
     latestVersionNumber: number;
     latestVersionId: string;
@@ -52,6 +55,7 @@ export interface IDocumentRecord {
 
 export interface INewDocumentInput {
     ownerId: string;
+    orgId?: string;
     displayName: string;
 }
 

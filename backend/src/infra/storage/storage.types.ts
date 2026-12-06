@@ -1,5 +1,6 @@
 export interface IDocumentLocation {
     userId: string;
+    orgId?: string;
     documentId: string;
     versionId: string;
 }

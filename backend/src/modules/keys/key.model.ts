@@ -10,6 +10,7 @@ export interface IKeyVersionDoc {
     keyVersionId: string;
     keyId: string;
     userId: string;
+    orgId?: string;
     keyVersion: number;
     name?: string;
     tags?: string[];
@@ -31,6 +32,7 @@ const keyVersionSchema = new Schema<IKeyVersionDoc>(
         // any later attempt to change it. Only the status fields move.
         keyId: { type: String, required: true, immutable: true },
         userId: { type: String, required: true, immutable: true },
+        orgId: { type: String, immutable: true },
         keyVersion: { type: Number, required: true, min: 1, immutable: true },
         name: { type: String, trim: true, maxlength: 80 },
         tags: { type: [String], default: undefined },
@@ -55,7 +57,8 @@ keyVersionSchema.index(
     { unique: true, partialFilterExpression: { status: 'active' }, name: 'one_active_version_per_key' },
 );
 
-// "My keys", newest first.
+// "My keys" & "Org keys", newest first.
 keyVersionSchema.index({ userId: 1, createdAt: -1 });
+keyVersionSchema.index({ orgId: 1, createdAt: -1 });
 
 export const KeyVersionModel = model<IKeyVersionDoc>('KeyVersion', keyVersionSchema);

@@ -10,6 +10,7 @@ import {
 const toDocumentRecord = (doc: IDocumentDoc): IDocumentRecord => ({
     documentId: doc._id,
     ownerId: doc.ownerId,
+    ...(doc.orgId ? { orgId: doc.orgId } : {}),
     displayName: doc.displayName,
     latestVersionNumber: doc.latestVersionNumber,
     latestVersionId: doc.latestVersionId ?? '',
@@ -22,6 +23,7 @@ const toVersionRecord = (doc: IDocumentVersionDoc): IDocumentVersionRecord => ({
     documentId: doc.documentId,
     versionNumber: doc.versionNumber,
     ownerId: doc.ownerId,
+    ...(doc.orgId ? { orgId: doc.orgId } : {}),
     mediaType: doc.mediaType,
     sizeBytes: doc.sizeBytes,
     sha256: doc.sha256,
@@ -47,7 +49,12 @@ export const DocumentRepository = {
     },
 
     async listDocumentsByOwner(ownerId: string): Promise<IDocumentRecord[]> {
-        const docs = await DocumentModel.find({ ownerId }).sort({ createdAt: -1 }).exec();
+        const docs = await DocumentModel.find({ ownerId, orgId: { $exists: false } }).sort({ createdAt: -1 }).exec();
+        return docs.map((d) => toDocumentRecord(d.toObject()));
+    },
+
+    async listDocumentsByOrg(orgId: string): Promise<IDocumentRecord[]> {
+        const docs = await DocumentModel.find({ orgId }).sort({ createdAt: -1 }).exec();
         return docs.map((d) => toDocumentRecord(d.toObject()));
     },
 
@@ -100,19 +107,18 @@ export const DocumentRepository = {
     async updateVersionLabels(
         documentId: string,
         versionId: string,
-        ownerId: string,
         labels: string[],
     ): Promise<IDocumentVersionRecord | null> {
         const doc = await DocumentVersionModel.findOneAndUpdate(
-            { _id: versionId, documentId, ownerId },
+            { _id: versionId, documentId },
             { $set: { labels } },
             { new: true },
         ).exec();
         return doc ? toVersionRecord(doc.toObject()) : null;
     },
 
-    async deleteVersion(documentId: string, versionId: string, ownerId: string): Promise<boolean> {
-        const res = await DocumentVersionModel.deleteOne({ _id: versionId, documentId, ownerId }).exec();
+    async deleteVersion(documentId: string, versionId: string): Promise<boolean> {
+        const res = await DocumentVersionModel.deleteOne({ _id: versionId, documentId }).exec();
         return res.deletedCount > 0;
     },
 
@@ -127,9 +133,9 @@ export const DocumentRepository = {
         return doc ? toDocumentRecord(doc.toObject()) : null;
     },
 
-    async deleteDocumentAndVersions(documentId: string, ownerId: string): Promise<boolean> {
-        await DocumentVersionModel.deleteMany({ documentId, ownerId }).exec();
-        const res = await DocumentModel.deleteOne({ _id: documentId, ownerId }).exec();
+    async deleteDocumentAndVersions(documentId: string): Promise<boolean> {
+        await DocumentVersionModel.deleteMany({ documentId }).exec();
+        const res = await DocumentModel.deleteOne({ _id: documentId }).exec();
         return res.deletedCount > 0;
     },
 };

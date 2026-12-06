@@ -4,12 +4,61 @@ export interface PublicUser {
   tag: string;
   name: string;
   isVerified: boolean;
+  avatarUrl?: string;
+  createdAt: string;
+}
+
+export type OrgRole = 'owner' | 'admin' | 'member' | 'viewer';
+
+export interface Organisation {
+  orgId: string;
+  name: string;
+  slug: string;
+  description?: string;
+  logoUrl?: string;
+  role: OrgRole;
+  memberCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrgMember {
+  userId: string;
+  name: string;
+  tag: string;
+  avatarUrl?: string;
+  role: OrgRole;
+  joinedAt: string;
+}
+
+export interface OrgInvite {
+  inviteId: string;
+  orgId: string;
+  code: string;
+  role: Exclude<OrgRole, 'owner'>;
+  expiresAt: string;
+  maxUses?: number;
+  usesCount: number;
+  createdAt: string;
+}
+
+export interface OrgAuditEvent {
+  eventId: string;
+  orgId: string;
+  actorUserId: string;
+  actorName: string;
+  actorTag: string;
+  actorAvatarUrl?: string;
+  action: string;
+  targetId?: string;
+  detail?: string;
   createdAt: string;
 }
 
 export interface VaultDocument {
   documentId: string;
   ownerId: string;
+  orgId?: string;
   displayName: string;
   latestVersionNumber: number;
   latestVersionId: string;
@@ -22,6 +71,7 @@ export interface DocumentVersion {
   documentId: string;
   versionNumber: number;
   ownerId: string;
+  orgId?: string;
   mediaType: string;
   sizeBytes: number;
   sha256: string;
@@ -124,10 +174,52 @@ export interface ParagraphChange {
   words?: Array<{ status: 'unchanged' | 'added' | 'removed'; text: string }>;
 }
 
+export interface SignatureRequest {
+  requestId: string;
+  documentId: string;
+  versionId: string;
+  orgId: string;
+  documentName?: string;
+  requestedByUserId: string;
+  requestedByName: string;
+  requestedByTag: string;
+  signerUserId: string;
+  signerName: string;
+  signerTag: string;
+  signerAvatarUrl?: string;
+  status: 'pending' | 'signed' | 'declined' | 'revoked';
+  note?: string;
+  keyId?: string;
+  keyVersion?: number;
+  signedAt?: string;
+  declinedAt?: string;
+  createdAt: string;
+}
+
+export interface PublicCoSignature {
+  coSignatureId: string;
+  signerUserId: string;
+  signerName: string;
+  signerTag: string;
+  signerAvatarUrl?: string;
+  keyId: string;
+  keyVersion: number;
+  signature: string;
+  certificate: Record<string, any>;
+  signedAt: string;
+}
+
 export interface ProofBundle {
   manifest: Record<string, any>;
   signature: string;
   certificate: Record<string, any>;
+  organisation?: {
+    orgId: string;
+    name: string;
+    slug: string;
+    logoUrl?: string;
+  };
+  coSignatures?: PublicCoSignature[];
 }
 
 export class ApiError extends Error {
@@ -273,9 +365,77 @@ export const api = {
   users: {
     tagAvailability: (tag: string) => request<{ available: boolean }>(`/users/tag-availability?tag=${encodeURIComponent(tag)}`),
     updateMe: (name: string) => request<{ user: PublicUser }>('/users/me', { method: 'PATCH', body: { name } }),
+    uploadAvatar: (file: File) => {
+      const form = new FormData();
+      form.append('file', file);
+      return request<{ user: PublicUser }>('/users/me/avatar', { method: 'POST', body: form });
+    },
+    deleteAvatar: () => request<{ user: PublicUser }>('/users/me/avatar', { method: 'DELETE' }),
+  },
+  organisations: {
+    listMine: () => request<{ organisations: Organisation[] }>('/organisations'),
+    create: (input: { name: string; slug: string; description?: string }) =>
+      request<{ organisation: Organisation }>('/organisations', { method: 'POST', body: input }),
+    getDetails: (orgId: string) =>
+      request<{ organisation: Organisation; members: OrgMember[] }>(`/organisations/${encodeURIComponent(orgId)}`),
+    update: (orgId: string, patch: { name?: string; description?: string }) =>
+      request<{ organisation: Organisation }>(`/organisations/${encodeURIComponent(orgId)}`, { method: 'PATCH', body: patch }),
+    uploadLogo: (orgId: string, file: File) => {
+      const form = new FormData();
+      form.append('file', file);
+      return request<{ organisation: Organisation }>(`/organisations/${encodeURIComponent(orgId)}/logo`, {
+        method: 'POST',
+        body: form,
+      });
+    },
+    deleteLogo: (orgId: string) =>
+      request<{ organisation: Organisation }>(`/organisations/${encodeURIComponent(orgId)}/logo`, { method: 'DELETE' }),
+    listInvites: (orgId: string) =>
+      request<{ invites: OrgInvite[] }>(`/organisations/${encodeURIComponent(orgId)}/invites`),
+    createInvite: (orgId: string, input: { role: Exclude<OrgRole, 'owner'>; expiresInHours?: number; maxUses?: number }) =>
+      request<{ invite: OrgInvite }>(`/organisations/${encodeURIComponent(orgId)}/invites`, { method: 'POST', body: input }),
+    revokeInvite: (orgId: string, inviteId: string) =>
+      request<void>(`/organisations/${encodeURIComponent(orgId)}/invites/${encodeURIComponent(inviteId)}`, { method: 'DELETE' }),
+    joinByCode: (code: string) =>
+      request<{ organisation: Organisation }>('/organisations/join', { method: 'POST', body: { code } }),
+    updateMemberRole: (orgId: string, memberUserId: string, role: OrgRole) =>
+      request<void>(`/organisations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(memberUserId)}`, {
+        method: 'PATCH',
+        body: { role },
+      }),
+    removeMember: (orgId: string, memberUserId: string) =>
+      request<void>(`/organisations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(memberUserId)}`, {
+        method: 'DELETE',
+      }),
+    deleteOrganisation: (orgId: string) =>
+      request<void>(`/organisations/${encodeURIComponent(orgId)}`, { method: 'DELETE' }),
+    listActivity: (orgId: string) =>
+      request<{ events: OrgAuditEvent[] }>(`/organisations/${encodeURIComponent(orgId)}/activity`),
+  },
+  cosign: {
+    inbox: () => request<{ requests: SignatureRequest[] }>('/cosign/inbox'),
+    forVersion: (documentId: string, versionId: string) =>
+      request<{ requests: SignatureRequest[] }>(
+        `/cosign/versions/${encodeURIComponent(documentId)}/${encodeURIComponent(versionId)}`,
+      ),
+    createRequest: (input: { documentId: string; versionId: string; identifier: string; note?: string }) =>
+      request<{ request: SignatureRequest }>('/cosign/requests', { method: 'POST', body: input }),
+    signRequest: (requestId: string) =>
+      request<{ request: SignatureRequest }>(`/cosign/requests/${encodeURIComponent(requestId)}/sign`, {
+        method: 'POST',
+      }),
+    declineRequest: (requestId: string) =>
+      request<{ request: SignatureRequest }>(`/cosign/requests/${encodeURIComponent(requestId)}/decline`, {
+        method: 'POST',
+      }),
+    cancelRequest: (requestId: string) =>
+      request<void>(`/cosign/requests/${encodeURIComponent(requestId)}`, { method: 'DELETE' }),
   },
   documents: {
-    list: () => request<{ documents: VaultDocument[] }>('/documents'),
+    list: (orgId?: string) =>
+      request<{ documents: VaultDocument[] }>(
+        orgId ? `/documents?orgId=${encodeURIComponent(orgId)}` : '/documents',
+      ),
     versions: (documentId: string) => request<{ versions: DocumentVersion[] }>(`/documents/${encodeURIComponent(documentId)}/versions`),
     upload: (form: FormData) => request<any>('/documents', { method: 'POST', body: form }),
     proof: (documentId: string, versionId: string) => request<ProofBundle>(`/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/proof`),
@@ -300,20 +460,21 @@ export const api = {
       ),
   },
   keys: {
-    mine: () => request<{ keys: KeyVersion[] }>('/keys/me'),
-    create: (input: { name?: string; tags?: string[] }) =>
+    mine: (orgId?: string) =>
+      request<{ keys: KeyVersion[] }>(orgId ? `/keys/me?orgId=${encodeURIComponent(orgId)}` : '/keys/me'),
+    create: (input: { name?: string; tags?: string[]; orgId?: string }) =>
       request<{ key: KeyVersion }>('/keys', { method: 'POST', body: input }),
-    update: (keyId: string, input: { name?: string; tags?: string[] }) =>
+    update: (keyId: string, input: { name?: string; tags?: string[]; orgId?: string }) =>
       request<{ key: KeyVersion }>(`/keys/${encodeURIComponent(keyId)}`, { method: 'PATCH', body: input }),
-    rotate: (keyId?: string) =>
+    rotate: (keyId?: string, orgId?: string) =>
       request<{ key: KeyVersion; created?: boolean }>('/keys/rotate', {
         method: 'POST',
-        body: keyId ? { keyId } : {},
+        body: { ...(keyId ? { keyId } : {}), ...(orgId ? { orgId } : {}) },
       }),
-    revoke: (reason: 'suspected_compromise' | 'other', keyId?: string) =>
+    revoke: (reason: 'suspected_compromise' | 'other', keyId?: string, orgId?: string) =>
       request<{ revoked: KeyVersion; active: KeyVersion }>('/keys/revoke', {
         method: 'POST',
-        body: keyId ? { reason, keyId } : { reason },
+        body: { reason, ...(keyId ? { keyId } : {}), ...(orgId ? { orgId } : {}) },
       }),
     public: (keyId: string, keyVersion: number) =>
       request<any>(`/keys/${encodeURIComponent(keyId)}/versions/${keyVersion}/public`),

@@ -1,4 +1,4 @@
-import type { IProof } from '@core/sign';
+import type { ICoSignatureRecord, IProof } from '@core/sign';
 
 export const VAULT_EMBEDDED_PROOF_SCHEMA = 'vault-embedded-proof/v1' as const;
 
@@ -25,6 +25,7 @@ export interface IEmbeddedVaultPayload {
     certificate: IProof['certificate'];
     segmentIndex: IEmbeddedSegmentIndex;
     encryptedTextRecords?: string;
+    coSignatures?: ICoSignatureRecord[];
 }
 
 export interface IExtractedVaultPdf {

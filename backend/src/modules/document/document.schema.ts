@@ -47,11 +47,17 @@ export const labelsSchema = z.preprocess(
 export const uploadBodySchema = z.object({
     /** Omit to create a new document; provide to upload a new version of an existing one. */
     documentId: z.string().uuid('Invalid document id').optional(),
+    /** Optional organisation id when creating a document inside an organisation workspace. */
+    orgId: z.string().uuid('Invalid organisation id').optional(),
     /** Required only when creating a new document. */
     displayName: z.string().trim().min(1, 'Name is required').max(200, 'Name is too long').optional(),
     labels: labelsSchema.optional(),
     /** Optional signing key ID; defaults to the user's most recent active key. */
     keyId: z.string().uuid('Invalid signing key id').optional(),
+});
+
+export const listDocumentsQuerySchema = z.object({
+    orgId: z.string().uuid('Invalid organisation id').optional(),
 });
 
 export const updateLabelsBodySchema = z.object({
@@ -67,6 +73,7 @@ export const versionParamsSchema = documentParamsSchema.extend({
 });
 
 export type UploadBody = z.infer<typeof uploadBodySchema>;
+export type ListDocumentsQuery = z.infer<typeof listDocumentsQuerySchema>;
 export type UpdateLabelsBody = z.infer<typeof updateLabelsBodySchema>;
 export type DocumentParams = z.infer<typeof documentParamsSchema>;
 export type VersionParams = z.infer<typeof versionParamsSchema>;

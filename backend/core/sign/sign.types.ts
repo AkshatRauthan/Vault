@@ -113,6 +113,16 @@ export interface IProof {
     certificate: IKeyCertificate;
 }
 
+export interface ICoSignatureRecord {
+    coSignatureId: string;
+    signerUserId: string;
+    keyId: string;
+    keyVersion: number;
+    signature: string;
+    certificate: IKeyCertificate;
+    signedAt: string;
+}
+
 /** A platform certification key the verifier trusts, pinned outside MongoDB. */
 export interface IPinnedPlatformKey {
     keyId: string;

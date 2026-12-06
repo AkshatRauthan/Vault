@@ -30,11 +30,13 @@ export const keyTagsSchema = z.preprocess(
 export const createKeyBodySchema = z.object({
     name: z.string().trim().min(1, 'Key name cannot be empty').max(80, 'Key name must be 80 characters or fewer').optional(),
     tags: keyTagsSchema.optional(),
+    orgId: z.string().uuid('Invalid organisation id').optional(),
 });
 
 export const updateKeyBodySchema = z.object({
     name: z.string().trim().max(80, 'Key name must be 80 characters or fewer').optional(),
     tags: keyTagsSchema.optional(),
+    orgId: z.string().uuid('Invalid organisation id').optional(),
 });
 
 export const keyIdParamsSchema = z.object({
@@ -44,12 +46,18 @@ export const keyIdParamsSchema = z.object({
 export const rotateBodySchema = z
     .object({
         keyId: z.string().uuid('Invalid key id').optional(),
+        orgId: z.string().uuid('Invalid organisation id').optional(),
     })
     .default({});
 
 export const revokeBodySchema = z.object({
     reason: z.enum(['suspected_compromise', 'other']),
     keyId: z.string().uuid('Invalid key id').optional(),
+    orgId: z.string().uuid('Invalid organisation id').optional(),
+});
+
+export const listKeysQuerySchema = z.object({
+    orgId: z.string().uuid('Invalid organisation id').optional(),
 });
 
 export const publicKeyParamsSchema = z.object({
@@ -63,3 +71,4 @@ export type KeyIdParams = z.infer<typeof keyIdParamsSchema>;
 export type RotateBody = z.infer<typeof rotateBodySchema>;
 export type RevokeBody = z.infer<typeof revokeBodySchema>;
 export type PublicKeyParams = z.infer<typeof publicKeyParamsSchema>;
+export type ListKeysQuery = z.infer<typeof listKeysQuerySchema>;

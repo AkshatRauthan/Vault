@@ -9,16 +9,20 @@ import { PreflightConfig } from '@vault/config';
 import { embedVaultProofInPdf, VAULT_EMBEDDED_PROOF_SCHEMA } from '@core/pdf';
 import { ProofRepository } from '@vault/modules/proof';
 import { downloadDocument } from '@vault/infra/storage';
+import { CosignService } from '@vault/modules/cosign';
+import { OrganisationService } from '@vault/modules/organisation';
 import { ISessionContext } from '@vault/modules/session';
 
 import { DocumentRepository } from './document.repository';
 import { DocumentService, DocumentVerifyService } from './document.instance';
 import {
     documentParamsSchema,
+    listDocumentsQuerySchema,
     updateLabelsBodySchema,
     uploadBodySchema,
     versionParamsSchema,
     type DocumentParams,
+    type ListDocumentsQuery,
     type UpdateLabelsBody,
     type UploadBody,
     type VersionParams,
@@ -75,6 +79,7 @@ export const DocumentController: Record<string, RequestHandler> = {
             fileBuffer: req.file.buffer,
             ...(body.displayName ? { displayName: body.displayName } : {}),
             ...(body.documentId ? { documentId: body.documentId } : {}),
+            ...(body.orgId ? { orgId: body.orgId } : {}),
             ...(body.labels ? { labels: body.labels } : {}),
             ...(body.keyId ? { keyId: body.keyId } : {}),
         });
@@ -85,14 +90,28 @@ export const DocumentController: Record<string, RequestHandler> = {
     }),
 
     listMine: handle(async (req, res) => {
-        const documents = await DocumentRepository.listDocumentsByOwner(session(req).data.userId);
+        const { orgId } = parse(listDocumentsQuerySchema, req.query) as ListDocumentsQuery;
+        const userId = session(req).data.userId;
+        if (orgId) {
+            await OrganisationService.requireRole(orgId, userId, ['owner', 'admin', 'member', 'viewer']);
+            const documents = await DocumentRepository.listDocumentsByOrg(orgId);
+            res.status(StatusCodes.OK).json({ documents });
+            return;
+        }
+        const documents = await DocumentRepository.listDocumentsByOwner(userId);
         res.status(StatusCodes.OK).json({ documents });
     }),
 
     listVersions: handle(async (req, res) => {
         const { documentId } = parse(documentParamsSchema, req.params) as DocumentParams;
         const document = await DocumentRepository.findDocumentById(documentId);
-        if (!document || document.ownerId !== session(req).data.userId) {
+        if (!document) {
+            throw new CustomError('Document not found', StatusCodes.NOT_FOUND);
+        }
+        const userId = session(req).data.userId;
+        if (document.orgId) {
+            await OrganisationService.requireRole(document.orgId, userId, ['owner', 'admin', 'member', 'viewer']);
+        } else if (document.ownerId !== userId) {
             throw new CustomError('Document not found', StatusCodes.NOT_FOUND);
         }
         const versions = await DocumentRepository.listVersionsByDocument(documentId);
@@ -102,12 +121,15 @@ export const DocumentController: Record<string, RequestHandler> = {
     updateLabels: handle(async (req, res) => {
         const { documentId, versionId } = parse(versionParamsSchema, req.params) as VersionParams;
         const { labels } = parse(updateLabelsBodySchema, req.body) as UpdateLabelsBody;
-        const version = await DocumentRepository.updateVersionLabels(
-            documentId,
-            versionId,
-            session(req).data.userId,
-            labels,
-        );
+        const existing = await DocumentRepository.findVersionById(documentId, versionId);
+        if (!existing) throw new CustomError('Document version not found', StatusCodes.NOT_FOUND);
+        const userId = session(req).data.userId;
+        if (existing.orgId) {
+            await OrganisationService.requireRole(existing.orgId, userId, ['owner', 'admin', 'member']);
+        } else if (existing.ownerId !== userId) {
+            throw new CustomError('Document version not found', StatusCodes.NOT_FOUND);
+        }
+        const version = await DocumentRepository.updateVersionLabels(documentId, versionId, labels);
         if (!version) throw new CustomError('Document version not found', StatusCodes.NOT_FOUND);
         res.status(StatusCodes.OK).json({ version });
     }),
@@ -125,17 +147,30 @@ export const DocumentController: Record<string, RequestHandler> = {
         const proof = await ProofRepository.findProofByVersion(versionId);
         if (!proof) throw new CustomError('Proof not found for this version', StatusCodes.NOT_FOUND);
 
+        const [organisation, coSignatures] = await Promise.all([
+            version.orgId ? OrganisationService.getPublicAttribution(version.orgId) : Promise.resolve(null),
+            CosignService.listPublicCoSignatures(versionId),
+        ]);
+
         res.status(StatusCodes.OK).json({
             manifest: proof.manifest,
             signature: proof.signature,
             certificate: proof.certificate,
+            ...(organisation ? { organisation } : {}),
+            ...(coSignatures.length > 0 ? { coSignatures } : {}),
         });
     }),
 
     download: handle(async (req, res) => {
         const { documentId, versionId } = parse(versionParamsSchema, req.params) as VersionParams;
         const version = await DocumentRepository.findVersionById(documentId, versionId);
-        if (!version || version.ownerId !== session(req).data.userId) {
+        if (!version) {
+            throw new CustomError('Document version not found', StatusCodes.NOT_FOUND);
+        }
+        const userId = session(req).data.userId;
+        if (version.orgId) {
+            await OrganisationService.requireRole(version.orgId, userId, ['owner', 'admin', 'member', 'viewer']);
+        } else if (version.ownerId !== userId) {
             throw new CustomError('Document version not found', StatusCodes.NOT_FOUND);
         }
         if (!version.storageAvailable || !version.storagePath) {
@@ -145,10 +180,11 @@ export const DocumentController: Record<string, RequestHandler> = {
         const rawBytes = await downloadDocument(version.storagePath, version.sha256);
         let outputBytes = rawBytes;
         if (req.query.raw !== '1') {
-            const [proof, segmentIndex, encryptedTextRecords] = await Promise.all([
+            const [proof, segmentIndex, encryptedTextRecords, coSignatures] = await Promise.all([
                 ProofRepository.findProofByVersion(versionId),
                 ProofRepository.findSegmentIndexByVersion(versionId),
                 ProofRepository.findEncryptedTextRecords(versionId),
+                CosignService.listPublicCoSignatures(versionId),
             ]);
             if (proof && segmentIndex) {
                 outputBytes = embedVaultProofInPdf(rawBytes, {
@@ -165,6 +201,19 @@ export const DocumentController: Record<string, RequestHandler> = {
                         leavesBase64: segmentIndex.leaves.toString('base64'),
                     },
                     ...(encryptedTextRecords ? { encryptedTextRecords } : {}),
+                    ...(coSignatures.length > 0
+                        ? {
+                              coSignatures: coSignatures.map((c) => ({
+                                  coSignatureId: c.coSignatureId,
+                                  signerUserId: c.signerUserId,
+                                  keyId: c.keyId,
+                                  keyVersion: c.keyVersion,
+                                  signature: c.signature,
+                                  certificate: c.certificate,
+                                  signedAt: c.signedAt,
+                              })),
+                          }
+                        : {}),
                 });
             }
         }

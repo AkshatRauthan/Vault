@@ -13,6 +13,7 @@ export interface IKeyVersionRecord {
     keyVersionId: string;
     keyId: string;
     userId: string;
+    orgId?: string;
     keyVersion: number;
     name?: string;
     tags?: string[];
@@ -29,6 +30,7 @@ export interface IKeyVersionRecord {
 export interface INewKeyVersion {
     keyId: string;
     userId: string;
+    orgId?: string;
     keyVersion: number;
     name?: string;
     tags?: string[];
@@ -39,6 +41,7 @@ export interface INewKeyVersion {
 /** Who did it, from where. The raw session ID is never stored. */
 export interface IKeyContext {
     userId: string;
+    orgId?: string;
     sessionId: string;
     ip: string;
     userAgent: string;
@@ -59,18 +62,19 @@ export interface IKeyAuditInput {
 
 /** Storage the service needs. The Mongoose implementation is key.repository.ts. */
 export interface IKeyRepository {
-    findActiveByUser(userId: string, keyId?: string): Promise<IKeyVersionRecord | null>;
-    listActiveByUser(userId: string): Promise<IKeyVersionRecord[]>;
+    findActiveByUser(userId: string, keyId?: string, orgId?: string): Promise<IKeyVersionRecord | null>;
+    listActiveByUser(userId: string, orgId?: string): Promise<IKeyVersionRecord[]>;
     findVersion(keyId: string, keyVersion: number): Promise<IKeyVersionRecord | null>;
     /** Newest first. */
-    listByUser(userId: string): Promise<IKeyVersionRecord[]>;
+    listByUser(userId: string, orgId?: string): Promise<IKeyVersionRecord[]>;
     /** Inserts a new ACTIVE version. Returns null if it violates a uniqueness rule (a concurrent request won). */
     insertVersion(input: INewKeyVersion): Promise<IKeyVersionRecord | null>;
-    /** Updates custom name and/or tags across all versions of a user's key. Returns the active version (or latest) if found. */
+    /** Updates custom name and/or tags across all versions of a user's or org's key. Returns the active version (or latest) if found. */
     updateKeyMetadata(
         userId: string,
         keyId: string,
         metadata: { name?: string; tags?: string[] },
+        orgId?: string,
     ): Promise<IKeyVersionRecord | null>;
     /** Moves an ACTIVE version to retired or revoked. Returns null if it is no longer active. */
     transitionFromActive(

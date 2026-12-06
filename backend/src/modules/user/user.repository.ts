@@ -35,4 +35,18 @@ export const UserRepository = {
 
     markEmailVerified: (userId: string): Promise<UserDocument | null> =>
         UserModel.findByIdAndUpdate(userId, { $set: { isVerified: true } }, { new: true }).exec(),
+
+    updateAvatar: (userId: string, avatarPath: string): Promise<UserDocument | null> =>
+        UserModel.findByIdAndUpdate(
+            userId,
+            { $set: { avatarPath, avatarUpdatedAt: new Date() } },
+            { new: true },
+        ).exec(),
+
+    clearAvatar: (userId: string): Promise<UserDocument | null> =>
+        UserModel.findByIdAndUpdate(
+            userId,
+            { $unset: { avatarPath: 1, avatarUpdatedAt: 1 } },
+            { new: true },
+        ).exec(),
 };

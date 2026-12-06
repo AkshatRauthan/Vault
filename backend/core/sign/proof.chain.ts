@@ -1,7 +1,7 @@
 import { ED25519_PUBLIC_KEY_LENGTH, ED25519_SIGNATURE_LENGTH, verifyEd25519 } from '@core/crypto';
 
 import { certificateSigningBytes, manifestSigningBytes } from './manifest';
-import { ICertificateCheck, IChainVerification, IKeyCertificate, IPinnedPlatformKey, IProof, ISignedManifest } from './sign.types';
+import { ICertificateCheck, IChainVerification, ICoSignatureRecord, IKeyCertificate, IPinnedPlatformKey, IProof, ISignedManifest } from './sign.types';
 import { CERTIFICATE_PURPOSE, CERTIFICATE_SCHEMA, MANIFEST_SCHEMA, SIGNING_ALGORITHM, STRICT_PROFILE, PDF_TEXT_PROFILE, TEXT_NORMALIZATION_VERSION, PDF_PARAGRAPH_PROFILE, PDF_PARAGRAPH_SEGMENTATION, PDF_PARAGRAPH_CANONICALIZATION } from './sign.constants';
 
 /**
@@ -116,6 +116,63 @@ export const verifyProofChain = (proof: IProof, pinnedKeys: IPinnedPlatformKey[]
         if (!result.signatureValid) result.reasons.push('Manifest signature does not verify');
     } catch {
         result.reasons.push('Malformed proof');
+    }
+
+    return result;
+};
+
+/**
+ * Verifies an independent co-signature over the same canonical manifest bytes using the co-signer's
+ * certified personal Ed25519 key against the pinned platform trust anchors.
+ */
+export const verifyCoSignature = (
+    manifest: ISignedManifest,
+    coSig: ICoSignatureRecord,
+    pinnedKeys: IPinnedPlatformKey[],
+): IChainVerification => {
+    const result: IChainVerification = {
+        certificateValid: false,
+        signerBinding: false,
+        signatureValid: false,
+        reasons: [],
+    };
+
+    try {
+        if (!isSupportedManifest(manifest)) {
+            result.reasons.push('Unsupported manifest schema or profile');
+            return result;
+        }
+
+        const certificateCheck = verifyCertificate(coSig.certificate, pinnedKeys);
+        result.certificateValid = certificateCheck.valid;
+        if (!certificateCheck.valid) {
+            result.reasons.push(certificateCheck.reason ?? 'Certificate is invalid');
+            return result;
+        }
+
+        const { payload } = coSig.certificate;
+        result.signerBinding =
+            payload.userId === coSig.signerUserId &&
+            payload.keyId === coSig.keyId &&
+            payload.keyVersion === coSig.keyVersion &&
+            payload.algorithm === SIGNING_ALGORITHM &&
+            payload.purpose === CERTIFICATE_PURPOSE;
+        if (!result.signerBinding) {
+            result.reasons.push('Certificate does not match the co-signer and key');
+            return result;
+        }
+
+        const publicKey = decodeBase64Strict(payload.publicKey, ED25519_PUBLIC_KEY_LENGTH);
+        const signature = decodeBase64Strict(coSig.signature, ED25519_SIGNATURE_LENGTH);
+        if (!publicKey || !signature) {
+            result.reasons.push('Certified public key or co-signature is malformed');
+            return result;
+        }
+
+        result.signatureValid = verifyEd25519(publicKey, manifestSigningBytes(manifest), signature);
+        if (!result.signatureValid) result.reasons.push('Co-signature does not verify');
+    } catch {
+        result.reasons.push('Malformed co-signature');
     }
 
     return result;

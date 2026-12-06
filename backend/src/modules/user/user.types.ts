@@ -10,6 +10,7 @@ export interface IPublicUser {
     tag: string;
     name: string;
     isVerified: boolean;
+    avatarUrl?: string;
     createdAt: Date;
 }
 

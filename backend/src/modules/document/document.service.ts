@@ -17,8 +17,9 @@ import { ChunkFingerprinter, canonicalBytes, type IFingerprintResult } from '@co
 import { createDocumentHandlerRegistry, type IDocumentHandlerRegistry } from '@core/documents';
 import { extractVaultProofFromPdf } from '@core/pdf';
 
-import { deleteDocument as removeStoredDocument, deleteDocuments as removeStoredDocuments, uploadDocument } from '@vault/infra/storage';
+import { uploadDocument, deleteDocument as removeStoredDocument, deleteDocuments as removeStoredDocuments } from '@vault/infra/storage';
 import { IKeyContext, IKeyService } from '@vault/modules/keys';
+import { OrganisationService } from '@vault/modules/organisation';
 import { INewProofInput, IProofRecord, ProofRepository } from '@vault/modules/proof';
 
 import {
@@ -38,6 +39,8 @@ export interface IUploadRequest {
     displayName?: string;
     /** Present when uploading a new version of an existing document the caller already owns. */
     documentId?: string;
+    /** Optional organisation id when creating a document inside an organisation workspace. */
+    orgId?: string;
     /** Optional custom labels/tags to distinguish this version. */
     labels?: string[];
     /** Optional signing key ID; defaults to the user's most recent active key. */
@@ -88,18 +91,29 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
     const { registry, keyService, signManifest, proofRepository, documentRepository, encryptTextIndex } = deps;
 
     const resolveOrCreateDocument = async (
-        req: Pick<IUploadRequest, 'ownerId' | 'documentId' | 'displayName'>,
+        req: Pick<IUploadRequest, 'ownerId' | 'documentId' | 'displayName' | 'orgId'>,
     ): Promise<IDocumentRecord> => {
         if (!req.documentId) {
             if (!req.displayName) {
                 throw new CustomError('displayName is required when creating a new document', StatusCodes.BAD_REQUEST);
             }
-            return documentRepository.createDocument({ ownerId: req.ownerId, displayName: req.displayName });
+            if (req.orgId) {
+                await OrganisationService.requireRole(req.orgId, req.ownerId, ['owner', 'admin', 'member']);
+            }
+            return documentRepository.createDocument({
+                ownerId: req.ownerId,
+                ...(req.orgId ? { orgId: req.orgId } : {}),
+                displayName: req.displayName,
+            });
         }
 
         const existing = await documentRepository.findDocumentById(req.documentId);
         if (!existing) throw new CustomError('Document not found', StatusCodes.NOT_FOUND);
-        if (existing.ownerId !== req.ownerId) throw new CustomError('Document not found', StatusCodes.NOT_FOUND);
+        if (existing.orgId) {
+            await OrganisationService.requireRole(existing.orgId, req.ownerId, ['owner', 'admin', 'member']);
+        } else if (existing.ownerId !== req.ownerId) {
+            throw new CustomError('Document not found', StatusCodes.NOT_FOUND);
+        }
         return existing;
     };
 
@@ -213,7 +227,13 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
             if (versionNumber === null) throw new CustomError('Document not found', StatusCodes.NOT_FOUND);
             const versionId = uuidv7();
 
-            const keyCtx: IKeyContext = { userId: req.ownerId, sessionId: req.sessionId, ip: req.ip, userAgent: req.userAgent };
+            const keyCtx: IKeyContext = {
+                userId: req.ownerId,
+                ...(document.orgId ? { orgId: document.orgId } : {}),
+                sessionId: req.sessionId,
+                ip: req.ip,
+                userAgent: req.userAgent,
+            };
             const signed = await buildAndSign({
                 documentId: document.documentId,
                 versionId,
@@ -248,7 +268,12 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
             let storagePath: string | undefined;
             try {
                 const stored = await uploadDocument(
-                    { userId: req.ownerId, documentId: document.documentId, versionId },
+                    {
+                        userId: req.ownerId,
+                        ...(document.orgId ? { orgId: document.orgId } : {}),
+                        documentId: document.documentId,
+                        versionId,
+                    },
                     rawPdf,
                 );
                 storagePath = stored.path;
@@ -267,6 +292,7 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
                 documentId: document.documentId,
                 versionNumber,
                 ownerId: req.ownerId,
+                ...(document.orgId ? { orgId: document.orgId } : {}),
                 mediaType: acceptance.mediaType,
                 sizeBytes: fingerprint.fileSize,
                 sha256: fingerprint.fileSha256,
@@ -290,12 +316,27 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
                 storageAvailable,
             });
 
+            if (document.orgId) {
+                await OrganisationService.recordAudit({
+                    orgId: document.orgId,
+                    actorUserId: req.ownerId,
+                    action: 'document.signed',
+                    targetId: versionId,
+                    detail: `${document.displayName} (v${versionNumber})`,
+                });
+            }
+
             return { accepted: true, document, version, manifest: signed.proof.manifest, proof };
         },
 
-        async deleteDocument(documentId: string, ownerId: string) {
+        async deleteDocument(documentId: string, actorUserId: string) {
             const document = await documentRepository.findDocumentById(documentId);
-            if (!document || document.ownerId !== ownerId) {
+            if (!document) {
+                throw new CustomError('Document not found', StatusCodes.NOT_FOUND);
+            }
+            if (document.orgId) {
+                await OrganisationService.requireRole(document.orgId, actorUserId, ['owner', 'admin']);
+            } else if (document.ownerId !== actorUserId) {
                 throw new CustomError('Document not found', StatusCodes.NOT_FOUND);
             }
             const versions = await documentRepository.listVersionsByDocument(documentId);
@@ -305,28 +346,60 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
                 documentId,
                 versions.map((v) => v.versionId),
             );
-            await documentRepository.deleteDocumentAndVersions(documentId, ownerId);
-            Logger.info('Document deleted', { documentId, ownerId, deletedVersionsCount: versions.length });
+            await documentRepository.deleteDocumentAndVersions(documentId);
+            Logger.info('Document deleted', { documentId, actorUserId, deletedVersionsCount: versions.length });
+            if (document.orgId) {
+                await OrganisationService.recordAudit({
+                    orgId: document.orgId,
+                    actorUserId,
+                    action: 'document.deleted',
+                    targetId: documentId,
+                    detail: document.displayName,
+                });
+            }
             return { deletedDocumentId: documentId, deletedVersionsCount: versions.length };
         },
 
-        async deleteVersion(documentId: string, versionId: string, ownerId: string) {
+        async deleteVersion(documentId: string, versionId: string, actorUserId: string) {
             const version = await documentRepository.findVersionById(documentId, versionId);
-            if (!version || version.ownerId !== ownerId) {
+            if (!version) {
+                throw new CustomError('Document version not found', StatusCodes.NOT_FOUND);
+            }
+            if (version.orgId) {
+                await OrganisationService.requireRole(version.orgId, actorUserId, ['owner', 'admin']);
+            } else if (version.ownerId !== actorUserId) {
                 throw new CustomError('Document version not found', StatusCodes.NOT_FOUND);
             }
             if (version.storagePath) {
                 await removeStoredDocument(version.storagePath);
             }
             await proofRepository.deleteByVersion(versionId);
-            await documentRepository.deleteVersion(documentId, versionId, ownerId);
+            await documentRepository.deleteVersion(documentId, versionId);
             const updatedDoc = await documentRepository.syncLatestVersion(documentId);
             if (!updatedDoc) {
-                await documentRepository.deleteDocumentAndVersions(documentId, ownerId);
-                Logger.info('Last document version deleted; document removed', { documentId, versionId, ownerId });
+                await documentRepository.deleteDocumentAndVersions(documentId);
+                Logger.info('Last document version deleted; document removed', { documentId, versionId, actorUserId });
+                if (version.orgId) {
+                    await OrganisationService.recordAudit({
+                        orgId: version.orgId,
+                        actorUserId,
+                        action: 'document.version_deleted',
+                        targetId: versionId,
+                        detail: `Version ${version.versionNumber} (document removed)`,
+                    });
+                }
                 return { deletedVersionId: versionId, deletedDocument: true };
             }
-            Logger.info('Document version deleted', { documentId, versionId, ownerId });
+            Logger.info('Document version deleted', { documentId, versionId, actorUserId });
+            if (version.orgId) {
+                await OrganisationService.recordAudit({
+                    orgId: version.orgId,
+                    actorUserId,
+                    action: 'document.version_deleted',
+                    targetId: versionId,
+                    detail: `Version ${version.versionNumber}`,
+                });
+            }
             return { deletedVersionId: versionId, deletedDocument: false, document: updatedDoc };
         },
     };

@@ -23,7 +23,7 @@ import {
 import { useAuth } from '../auth/AuthContext';
 import { api, MAX_UPLOAD_BYTES, type ProofBundle } from '../lib/api';
 import { errorMessage, formatBytes, formatDate, shortId, titleCase } from '../lib/format';
-import { Button, CopyButton, Field, Notice, PageHeading, Spinner, Status } from '../components/UI';
+import { Avatar, Button, CopyButton, Field, Notice, PageHeading, Spinner, Status } from '../components/UI';
 import { PublicLayout } from '../components/Layouts';
 import { useToast } from '../components/ToastContext';
 
@@ -800,6 +800,15 @@ export function ProofPage() {
                 <Status state="neutral">Proof record loaded</Status>
                 <span className="record-muted">VAULT SIGNATURE / V1</span>
               </div>
+              {proof.organisation ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', padding: '0.5rem 0.75rem', borderRadius: 'var(--radius-control)', background: 'var(--sunk)' }}>
+                  <Avatar name={proof.organisation.name} src={proof.organisation.logoUrl} small />
+                  <div style={{ fontSize: '0.85rem' }}>
+                    Signed by organisation <strong>{proof.organisation.name}</strong>{' '}
+                    <span style={{ color: 'var(--mut)' }}>@{proof.organisation.slug}</span>
+                  </div>
+                </div>
+              ) : null}
               <div className="record-main-value">
                 <span>Document ID</span>
                 <code>{manifest.documentId || documentId}</code>
@@ -899,6 +908,29 @@ export function ProofPage() {
                 <code className="long-code">{proof.signature}</code>
               </div>
             </div>
+            {proof.coSignatures && proof.coSignatures.length > 0 ? (
+              <div className="proof-section" style={{ marginBottom: '1.25rem' }}>
+                <h2>Co-signatures ({proof.coSignatures.length})</h2>
+                <div className="document-list">
+                  {proof.coSignatures.map((co) => (
+                    <div className="document-row" key={co.coSignatureId}>
+                      <div className="document-row-link" style={{ cursor: 'default' }}>
+                        <Avatar name={co.signerName} src={co.signerAvatarUrl} small />
+                        <div className="document-row-main">
+                          <strong>
+                            {co.signerName}{' '}
+                            <span style={{ fontWeight: 400, color: 'var(--mut)' }}>@{co.signerTag}</span>
+                          </strong>
+                          <span>
+                            Key {shortId(co.keyId, 8)} v{co.keyVersion} · Co-signed {formatDate(co.signedAt, true)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             <div className="proof-section">
               <h2>Certificate issuer</h2>
               <div className="detail-row">

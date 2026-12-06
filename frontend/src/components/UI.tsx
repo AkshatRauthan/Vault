@@ -174,6 +174,45 @@ export function CopyButton({ value, label = 'Copy', toastMessage = 'Copied to cl
   );
 }
 
+export function Avatar({
+  name,
+  src,
+  small = false,
+  size,
+}: {
+  name: string;
+  src?: string;
+  small?: boolean;
+  size?: number;
+}) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  const style = size
+    ? { width: size, height: size, fontSize: Math.max(12, Math.round(size * 0.42)) }
+    : undefined;
+
+  if (src && !failed) {
+    return (
+      <img
+        src={src}
+        alt={name}
+        className={`avatar ${small ? 'avatar-small' : ''}`}
+        style={{ ...style, objectFit: 'cover' }}
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+
+  return (
+    <div className={`avatar ${small ? 'avatar-small' : ''}`} style={style} aria-hidden="true">
+      {name?.trim().slice(0, 1).toUpperCase() || 'V'}
+    </div>
+  );
+}
+
 export function Modal({ title, children, onClose, footer }: { title: string; children: ReactNode; onClose: () => void; footer?: ReactNode }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const onCloseRef = useRef(onClose);

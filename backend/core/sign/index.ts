@@ -20,6 +20,7 @@ export {
 export type {
     ICertificateCheck,
     IChainVerification,
+    ICoSignatureRecord,
     IKeyCertificate,
     IKeyCertificatePayload,
     IManifest,

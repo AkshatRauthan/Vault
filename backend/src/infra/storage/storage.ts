@@ -25,12 +25,15 @@ const isAlreadyExists = (error: { message: string; statusCode?: string | number 
 	String(error.statusCode) === '409' || /already exists|duplicate/i.test(error.message);
 
 export const buildDocumentPath = (loc: IDocumentLocation): string => {
-	for (const seg of [loc.userId, loc.documentId, loc.versionId]) {
+	const segments = [loc.orgId ?? loc.userId, loc.documentId, loc.versionId];
+	for (const seg of segments) {
 		if (!SEGMENT_RE.test(seg)) {
 			throw new CustomError('Invalid storage path segment', StatusCodes.BAD_REQUEST);
 		}
 	}
-	return `documents/${loc.userId}/${loc.documentId}/${loc.versionId}.pdf`;
+	return loc.orgId
+		? `documents/org/${loc.orgId}/${loc.documentId}/${loc.versionId}.pdf`
+		: `documents/${loc.userId}/${loc.documentId}/${loc.versionId}.pdf`;
 };
 
 export const uploadDocument = async (
@@ -88,6 +91,45 @@ export const deleteDocuments = async (paths: string[]): Promise<void> => {
 		Logger.error('Storage batch delete failed', { count: paths.length, error: error.message });
 		throw new CustomError('Failed to delete documents from storage', StatusCodes.BAD_GATEWAY);
 	}
+};
+
+export type ImageMimeType = 'image/png' | 'image/jpeg' | 'image/webp';
+
+/** Sniffs magic bytes so spoofed Content-Type headers cannot store non-image payloads. */
+export const detectImageContentType = (buf: Buffer): ImageMimeType | null => {
+	if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+		return 'image/png';
+	}
+	if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+		return 'image/jpeg';
+	}
+	if (
+		buf.length >= 12 &&
+		buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+		buf.subarray(8, 12).toString('ascii') === 'WEBP'
+	) {
+		return 'image/webp';
+	}
+	return null;
+};
+
+export const uploadAsset = async (path: string, data: Buffer, contentType: string): Promise<void> => {
+	const { error } = await bucket().upload(path, data, { contentType, upsert: true });
+	if (error) {
+		Logger.error('Asset upload failed', { path, error: error.message });
+		throw new CustomError('Failed to store image', StatusCodes.BAD_GATEWAY);
+	}
+};
+
+export const downloadAsset = async (path: string): Promise<{ buffer: Buffer; contentType: string }> => {
+	const { data, error } = await bucket().download(path);
+	if (error || !data) {
+		Logger.error('Asset download failed', { path, error: error?.message });
+		throw new CustomError('Image not found', StatusCodes.NOT_FOUND);
+	}
+	const buffer = Buffer.from(await data.arrayBuffer());
+	const contentType = detectImageContentType(buffer) ?? data.type ?? 'application/octet-stream';
+	return { buffer, contentType };
 };
 
 /**

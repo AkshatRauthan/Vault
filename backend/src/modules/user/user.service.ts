@@ -1,9 +1,13 @@
 import { CustomError, Logger } from '@shared';
 import { StatusCodes } from 'http-status-codes';
+import { deleteDocument, detectImageContentType, downloadAsset, uploadAsset } from '@vault/infra/storage';
 
 import { UserRepository } from './user.repository';
 import { MONGO_DUPLICATE_KEY_CODE } from './user.constants';
 import { ICreateUserInput, IPublicUser, IUserCredentials, UserDocument } from './user.types';
+
+const buildAvatarUrl = (doc: UserDocument): string | undefined =>
+    doc.avatarPath ? `/api/users/${doc.userId}/avatar?v=${doc.avatarUpdatedAt?.getTime() ?? 0}` : undefined;
 
 const toPublicUser = (doc: UserDocument): IPublicUser => ({
     userId: doc.userId,
@@ -11,6 +15,7 @@ const toPublicUser = (doc: UserDocument): IPublicUser => ({
     tag: doc.tag,
     name: doc.name,
     isVerified: doc.isVerified,
+    ...(doc.avatarPath ? { avatarUrl: buildAvatarUrl(doc) } : {}),
     createdAt: doc.createdAt,
 });
 
@@ -83,5 +88,38 @@ export const UsersService = {
         const doc = await UserRepository.markEmailVerified(userId);
         if (!doc) throw new CustomError('User not found', StatusCodes.NOT_FOUND);
         return toPublicUser(doc);
+    },
+
+    async updateAvatar(userId: string, imageBuffer: Buffer): Promise<IPublicUser> {
+        const contentType = detectImageContentType(imageBuffer);
+        if (!contentType) {
+            throw new CustomError('Avatar must be a PNG, JPEG, or WebP image', StatusCodes.BAD_REQUEST);
+        }
+        const avatarPath = `avatars/users/${userId}`;
+        await uploadAsset(avatarPath, imageBuffer, contentType);
+        const doc = await UserRepository.updateAvatar(userId, avatarPath);
+        if (!doc) throw new CustomError('User not found', StatusCodes.NOT_FOUND);
+        Logger.info('User avatar updated', { userId });
+        return toPublicUser(doc);
+    },
+
+    async removeAvatar(userId: string): Promise<IPublicUser> {
+        const existing = await UserRepository.findById(userId);
+        if (!existing) throw new CustomError('User not found', StatusCodes.NOT_FOUND);
+        if (existing.avatarPath) {
+            await deleteDocument(existing.avatarPath);
+        }
+        const doc = await UserRepository.clearAvatar(userId);
+        if (!doc) throw new CustomError('User not found', StatusCodes.NOT_FOUND);
+        Logger.info('User avatar removed', { userId });
+        return toPublicUser(doc);
+    },
+
+    async getAvatar(userId: string): Promise<{ buffer: Buffer; contentType: string }> {
+        const user = await UserRepository.findById(userId);
+        if (!user || !user.avatarPath) {
+            throw new CustomError('Avatar not found', StatusCodes.NOT_FOUND);
+        }
+        return downloadAsset(user.avatarPath);
     },
 };

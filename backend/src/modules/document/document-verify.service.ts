@@ -6,6 +6,7 @@ import { StatusCodes } from 'http-status-codes';
 
 import { PlatformTrustConfig, PreflightConfig } from '@vault/config';
 import { IKeyService } from '@vault/modules/keys';
+import { OrganisationService } from '@vault/modules/organisation';
 import { ProofRepository } from '@vault/modules/proof';
 import {
     diffParagraphEvidence,
@@ -105,6 +106,7 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
     const verifyAgainstProof = async (params: {
         versionId: string;
         ownerId?: string;
+        orgId?: string;
         proof: IProof;
         textLeafHashes?: string[];
         encryptedIndexLoader: () => Promise<string | null>;
@@ -112,7 +114,7 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
         rawCandidate: Buffer;
         requestingUserId?: string;
     }): Promise<IDocumentVerifyResult> => {
-        const { versionId, ownerId, proof, textLeafHashes, encryptedIndexLoader, segmentIndex, rawCandidate, requestingUserId } = params;
+        const { versionId, ownerId, orgId, proof, textLeafHashes, encryptedIndexLoader, segmentIndex, rawCandidate, requestingUserId } = params;
 
         let keyStatus: 'active' | 'retired' | 'revoked' | undefined;
         try {
@@ -208,8 +210,12 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
         });
 
         // Verification remains public, but paragraph text and word-level diffs are disclosed only to
-        // the document owner. Anonymous/third-party callers still receive precise highlight geometry.
-        if (!ownerId || requestingUserId !== ownerId) {
+        // the document owner (or an organisation member for org documents).
+        const isAuthorizedReader =
+            Boolean(requestingUserId && ownerId && requestingUserId === ownerId) ||
+            Boolean(requestingUserId && orgId && (await OrganisationService.isMember(orgId, requestingUserId)));
+
+        if (!isAuthorizedReader) {
             paragraphEvidence.changes = paragraphEvidence.changes.map((change) => ({
                 ...change,
                 ...(change.original ? { original: { ...change.original, text: undefined } } : {}),
@@ -235,6 +241,7 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
             const result = await verifyAgainstProof({
                 versionId,
                 ownerId: version.ownerId,
+                orgId: version.orgId,
                 proof: { manifest: proof.manifest, signature: proof.signature, certificate: proof.certificate },
                 textLeafHashes: proof.textLeafHashes,
                 encryptedIndexLoader: () => deps.proofRepository.findEncryptedTextRecords(versionId),
@@ -268,6 +275,7 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
             const result = await verifyAgainstProof({
                 versionId: payload.versionId,
                 ownerId: version?.ownerId,
+                orgId: version?.orgId,
                 proof: {
                     manifest: payload.manifest,
                     signature: payload.signature,

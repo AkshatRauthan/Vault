@@ -20,3 +20,21 @@ userRouter.patch(
     validate({ body: updateProfileBodySchema }),
     UsersController.updateMe,
 );
+
+userRouter.post(
+    '/me/avatar',
+    requireSession,
+    UsersController.avatarMiddleware,
+    UsersController.uploadAvatar,
+);
+
+userRouter.delete(
+    '/me/avatar',
+    requireSession,
+    UsersController.deleteAvatar,
+);
+
+userRouter.get(
+    '/:userId/avatar',
+    UsersController.getAvatar,
+);

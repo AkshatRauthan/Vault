@@ -24,6 +24,7 @@ const toRecord = (doc: IKeyVersionDoc): IKeyVersionRecord => ({
     keyVersionId: doc.keyVersionId,
     keyId: doc.keyId,
     userId: doc.userId,
+    ...(doc.orgId ? { orgId: doc.orgId } : {}),
     keyVersion: doc.keyVersion,
     ...(doc.name ? { name: doc.name } : {}),
     ...(doc.tags?.length ? { tags: doc.tags } : {}),
@@ -36,17 +37,22 @@ const toRecord = (doc: IKeyVersionDoc): IKeyVersionRecord => ({
     ...(doc.revokeReason ? { revokeReason: doc.revokeReason } : {}),
 });
 
+const ownerScope = (userId: string, orgId?: string): Record<string, unknown> =>
+    orgId ? { orgId } : { userId, orgId: { $exists: false } };
+
 /** Filters use _id (the stored field behind the keyVersionId alias): Mongoose doesn't translate aliases in filters. */
 export const KeyRepository: IKeyRepository = {
-    async findActiveByUser(userId: string, keyId?: string): Promise<IKeyVersionRecord | null> {
-        const filter: Record<string, unknown> = { userId, status: 'active' };
+    async findActiveByUser(userId: string, keyId?: string, orgId?: string): Promise<IKeyVersionRecord | null> {
+        const filter: Record<string, unknown> = { ...ownerScope(userId, orgId), status: 'active' };
         if (keyId) filter.keyId = keyId;
         const doc = await KeyVersionModel.findOne(filter).sort({ createdAt: -1 }).exec();
         return doc ? toRecord(doc) : null;
     },
 
-    async listActiveByUser(userId: string): Promise<IKeyVersionRecord[]> {
-        const docs = await KeyVersionModel.find({ userId, status: 'active' }).sort({ createdAt: -1 }).exec();
+    async listActiveByUser(userId: string, orgId?: string): Promise<IKeyVersionRecord[]> {
+        const docs = await KeyVersionModel.find({ ...ownerScope(userId, orgId), status: 'active' })
+            .sort({ createdAt: -1 })
+            .exec();
         return docs.map(toRecord);
     },
 
@@ -55,8 +61,10 @@ export const KeyRepository: IKeyRepository = {
         return doc ? toRecord(doc) : null;
     },
 
-    async listByUser(userId: string): Promise<IKeyVersionRecord[]> {
-        const docs = await KeyVersionModel.find({ userId }).sort({ createdAt: -1, keyVersion: -1 }).exec();
+    async listByUser(userId: string, orgId?: string): Promise<IKeyVersionRecord[]> {
+        const docs = await KeyVersionModel.find(ownerScope(userId, orgId))
+            .sort({ createdAt: -1, keyVersion: -1 })
+            .exec();
         return docs.map(toRecord);
     },
 
@@ -74,7 +82,9 @@ export const KeyRepository: IKeyRepository = {
         userId: string,
         keyId: string,
         metadata: { name?: string; tags?: string[] },
+        orgId?: string,
     ): Promise<IKeyVersionRecord | null> {
+        const scope = ownerScope(userId, orgId);
         const setFields: Record<string, unknown> = {};
         const unsetFields: Record<string, unknown> = {};
 
@@ -92,13 +102,13 @@ export const KeyRepository: IKeyRepository = {
         if (Object.keys(unsetFields).length > 0) updateOp.$unset = unsetFields;
 
         if (Object.keys(updateOp).length > 0) {
-            const res = await KeyVersionModel.updateMany({ userId, keyId }, updateOp).exec();
+            const res = await KeyVersionModel.updateMany({ ...scope, keyId }, updateOp).exec();
             if (res.matchedCount === 0) return null;
         }
 
-        const active = await KeyVersionModel.findOne({ userId, keyId, status: 'active' }).exec();
+        const active = await KeyVersionModel.findOne({ ...scope, keyId, status: 'active' }).exec();
         if (active) return toRecord(active);
-        const latest = await KeyVersionModel.findOne({ userId, keyId }).sort({ keyVersion: -1 }).exec();
+        const latest = await KeyVersionModel.findOne({ ...scope, keyId }).sort({ keyVersion: -1 }).exec();
         return latest ? toRecord(latest) : null;
     },
 

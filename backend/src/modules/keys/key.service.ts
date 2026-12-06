@@ -121,6 +121,7 @@ export const createKeyService = (deps: IKeyServiceDeps) => {
         const inserted = await repository.insertVersion({
             keyId,
             userId: ctx.userId,
+            ...(ctx.orgId ? { orgId: ctx.orgId } : {}),
             keyVersion: version.version,
             ...(options?.name ? { name: options.name } : {}),
             ...(options?.tags?.length ? { tags: options.tags } : {}),
@@ -180,6 +181,7 @@ export const createKeyService = (deps: IKeyServiceDeps) => {
             created = await repository.insertVersion({
                 keyId: active.keyId,
                 userId: ctx.userId,
+                ...(active.orgId ? { orgId: active.orgId } : {}),
                 keyVersion: version.version,
                 ...(active.name ? { name: active.name } : {}),
                 ...(active.tags?.length ? { tags: active.tags } : {}),
@@ -217,13 +219,16 @@ export const createKeyService = (deps: IKeyServiceDeps) => {
          */
         async getActiveSigningKey(ctx: IKeyContext, keyId?: string): Promise<IKeyVersionRecord> {
             if (keyId) {
-                const selected = await repository.findActiveByUser(ctx.userId, keyId);
+                const selected = await repository.findActiveByUser(ctx.userId, keyId, ctx.orgId);
                 if (!selected) {
                     throw new CustomError('Selected signing key is not active or not found', StatusCodes.BAD_REQUEST);
                 }
                 return selected;
             }
-            return (await repository.findActiveByUser(ctx.userId)) ?? (await createNewKey(ctx, { name: 'Default signing key' }));
+            return (
+                (await repository.findActiveByUser(ctx.userId, undefined, ctx.orgId)) ??
+                (await createNewKey(ctx, { name: ctx.orgId ? 'Organisation signing key' : 'Default signing key' }))
+            );
         },
 
         /** Creates a brand-new active signing key with optional custom name and tags. */
@@ -231,7 +236,7 @@ export const createKeyService = (deps: IKeyServiceDeps) => {
             ctx: IKeyContext,
             options?: { name?: string; tags?: string[] },
         ): Promise<IKeyVersionView> {
-            const activeKeys = await repository.listActiveByUser(ctx.userId);
+            const activeKeys = await repository.listActiveByUser(ctx.userId, ctx.orgId);
             if (activeKeys.length >= MAX_ACTIVE_KEYS_PER_USER) {
                 throw new CustomError(
                     `Maximum of ${MAX_ACTIVE_KEYS_PER_USER} active signing keys reached`,
@@ -242,13 +247,13 @@ export const createKeyService = (deps: IKeyServiceDeps) => {
             return toView(created);
         },
 
-        /** Updates custom name and/or tags on a user's key. */
+        /** Updates custom name and/or tags on a user's or org's key. */
         async updateKeyMetadata(
             ctx: IKeyContext,
             keyId: string,
             metadata: { name?: string; tags?: string[] },
         ): Promise<IKeyVersionView> {
-            const updated = await repository.updateKeyMetadata(ctx.userId, keyId, metadata);
+            const updated = await repository.updateKeyMetadata(ctx.userId, keyId, metadata, ctx.orgId);
             if (!updated) {
                 throw new CustomError('Signing key not found', StatusCodes.NOT_FOUND);
             }
@@ -258,10 +263,15 @@ export const createKeyService = (deps: IKeyServiceDeps) => {
 
         /** Rotates the specified (or latest active) key. With no key yet and no keyId, creates the first one. */
         async rotateKey(ctx: IKeyContext, keyId?: string): Promise<{ key: IKeyVersionView; created: boolean }> {
-            const active = await repository.findActiveByUser(ctx.userId, keyId);
+            const active = await repository.findActiveByUser(ctx.userId, keyId, ctx.orgId);
             if (!active) {
                 if (keyId) throw new CustomError('Signing key not found or not active', StatusCodes.NOT_FOUND);
-                return { key: toView(await createNewKey(ctx, { name: 'Default signing key' })), created: true };
+                return {
+                    key: toView(
+                        await createNewKey(ctx, { name: ctx.orgId ? 'Organisation signing key' : 'Default signing key' }),
+                    ),
+                    created: true,
+                };
             }
 
             const { created } = await replaceActiveVersion(ctx, active, 'rotate');
@@ -274,15 +284,15 @@ export const createKeyService = (deps: IKeyServiceDeps) => {
             reason: RevokeReason,
             keyId?: string,
         ): Promise<{ revoked: IKeyVersionView; active: IKeyVersionView }> {
-            const active = await repository.findActiveByUser(ctx.userId, keyId);
+            const active = await repository.findActiveByUser(ctx.userId, keyId, ctx.orgId);
             if (!active) throw new CustomError('No signing key to revoke', StatusCodes.NOT_FOUND);
 
             const { old, created } = await replaceActiveVersion(ctx, active, 'revoke', reason);
             return { revoked: toView(old), active: toView(created) };
         },
 
-        async listKeyVersions(userId: string): Promise<IKeyVersionView[]> {
-            return (await repository.listByUser(userId)).map(toView);
+        async listKeyVersions(userId: string, orgId?: string): Promise<IKeyVersionView[]> {
+            return (await repository.listByUser(userId, orgId)).map(toView);
         },
 
         /** Public lookup for external verifiers. Null if the key version doesn't exist. */
