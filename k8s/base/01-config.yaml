@@ -1,0 +1,66 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vault-config
+  namespace: vault
+data:
+  PORT: "3300"
+  HOST: "0.0.0.0"
+  NODE_ENV: "production"
+  SERVICE_NAME: "backend@vault"
+  CORS_ORIGINS: "http://vault.local,https://vault.local,http://127.0.0.1:5173"
+  LONG_SESSION_EXPIRY: "2419200"
+  SHORT_SESSION_EXPIRY: "86400"
+  MAX_CONCURRENT_SESSIONS_PER_USER: "5"
+  REDIS_CACHE_HOST: "redis.vault.svc.cluster.local"
+  REDIS_CACHE_PORT: "6379"
+  MIN_LOG_LEVEL: "info"
+  OPENBAO_ADDR: "https://openbao.vault.svc.cluster.local:8200"
+  OPENBAO_CA_CERT_PATH: "/bao/tls/ca.crt"
+  OPENBAO_USER_KEYS_MOUNT: "user-keys"
+  OPENBAO_PLATFORM_KEYS_MOUNT: "platform-keys"
+  OPENBAO_PLATFORM_KEY_NAME: "platform-certification"
+  OPENBAO_ENCRYPTION_MOUNT: "document-encryption"
+  OPENBAO_ENCRYPTION_KEY_NAME: "text-records"
+  OPENBAO_TIMEOUT_MS: "5000"
+  OPENBAO_APP_POLICY: "vault-app"
+  SUPABASE_BUCKET: "vault"
+  STORAGE_SIGNED_URL_TTL_SECONDS: "300"
+  PREFLIGHT_MAX_FILE_SIZE_BYTES: "50000000"
+  PREFLIGHT_MAX_PAGES: "1000"
+  PREFLIGHT_MAX_WORKER_MEMORY_MB: "512"
+  PREFLIGHT_TIMEOUT_MS: "30000"
+  PREFLIGHT_QPDF_PATH: "qpdf"
+  SMTP_SECURE: "false"
+  MAIL_FROM: "Vault <no-reply@vault.local>"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openbao-config
+  namespace: vault
+data:
+  openbao.hcl: |
+    ui = true
+
+    api_addr     = "https://openbao.vault.svc.cluster.local:8200"
+    cluster_addr = "https://openbao.vault.svc.cluster.local:8201"
+
+    storage "raft" {
+      path    = "/openbao/data"
+      node_id = "vault-openbao-1"
+    }
+
+    listener "tcp" {
+      address         = "0.0.0.0:8200"
+      cluster_address = "0.0.0.0:8201"
+      tls_cert_file   = "/bao/tls/server.crt"
+      tls_key_file    = "/bao/tls/server.key"
+      tls_min_version = "tls12"
+    }
+
+    audit "file" "to-stdout" {
+      options {
+        file_path = "stdout"
+      }
+    }

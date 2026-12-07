@@ -1,0 +1,122 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vault-backend
+  namespace: vault
+  labels:
+    app: vault-backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: vault-backend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: vault-backend
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3300"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: vault-backend
+          image: vault-backend:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3300
+          envFrom:
+            - configMapRef:
+                name: vault-config
+            - secretRef:
+                name: vault-secrets
+          volumeMounts:
+            - name: openbao-tls
+              mountPath: /bao/tls
+              readOnly: true
+          resources:
+            requests:
+              cpu: 150m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3300
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 4
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 3300
+            initialDelaySeconds: 25
+            periodSeconds: 20
+            timeoutSeconds: 4
+      volumes:
+        - name: openbao-tls
+          secret:
+            secretName: openbao-tls
+            items:
+              - key: ca.crt
+                path: ca.crt
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vault-backend
+  namespace: vault
+  labels:
+    app: vault-backend
+spec:
+  selector:
+    app: vault-backend
+  ports:
+    - name: http
+      port: 3300
+      targetPort: 3300
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: vault-backend-hpa
+  namespace: vault
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: vault-backend
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 75
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: vault-backend-pdb
+  namespace: vault
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: vault-backend

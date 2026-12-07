@@ -25,6 +25,7 @@ import { uploadDocument, deleteDocument as removeStoredDocument, deleteDocuments
 import { IKeyContext, IKeyService } from '@vault/modules/keys';
 import { OrganisationService } from '@vault/modules/organisation';
 import { INewProofInput, IProofRecord, ProofRepository } from '@vault/modules/proof';
+import { documentOpsTotal } from '@vault/modules/health';
 
 import {
     IDocumentRecord,
@@ -201,11 +202,15 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
                 : extractVaultProofFromPdf(req.fileBuffer).rawPdf;
             const handler = registry.resolve(rawBytes);
             if (!handler) {
+                documentOpsTotal.inc({ operation: 'sign', media_type: 'unknown', outcome: 'rejected' });
                 return rejection('unsupported-media-type', `Supported types: ${registry.supportedMediaTypes().join(', ')}`);
             }
 
             const acceptance = await handler.preflight(rawBytes);
-            if (!acceptance.accepted) return rejection(acceptance.reason, acceptance.detail);
+            if (!acceptance.accepted) {
+                documentOpsTotal.inc({ operation: 'sign', media_type: handler.mediaType, outcome: 'rejected' });
+                return rejection(acceptance.reason, acceptance.detail);
+            }
 
             const fp = new ChunkFingerprinter();
             fp.update(rawBytes);
@@ -269,6 +274,7 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
                 keyCtx,
                 ...(req.keyId ? { keyId: req.keyId } : {}),
             });
+            documentOpsTotal.inc({ operation: 'sign', media_type: acceptance.mediaType, outcome: 'accepted' });
 
             const proof = await proofRepository.insertProof({
                 documentId: document.documentId,

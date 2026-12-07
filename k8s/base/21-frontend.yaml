@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vault-frontend
+  namespace: vault
+  labels:
+    app: vault-frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: vault-frontend
+  template:
+    metadata:
+      labels:
+        app: vault-frontend
+    spec:
+      containers:
+        - name: vault-frontend
+          image: vault-frontend:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 80
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 80
+            initialDelaySeconds: 10
+            periodSeconds: 15
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vault-frontend
+  namespace: vault
+  labels:
+    app: vault-frontend
+spec:
+  selector:
+    app: vault-frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80

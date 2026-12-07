@@ -1,0 +1,46 @@
+# Restrict Redis access strictly to vault-backend and Prometheus metrics scraping
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-redis-strict
+  namespace: vault
+spec:
+  podSelector:
+    matchLabels:
+      app: redis
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: vault-backend
+      ports:
+        - protocol: TCP
+          port: 6379
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 9121
+---
+# Restrict OpenBao access strictly to vault-backend pods
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-openbao-strict
+  namespace: vault
+spec:
+  podSelector:
+    matchLabels:
+      app: openbao
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: vault-backend
+      ports:
+        - protocol: TCP
+          port: 8200

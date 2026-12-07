@@ -33,6 +33,7 @@ import {
     type IVerificationResult,
 } from '@core/sign';
 import { DocumentRepository } from './document.repository';
+import { documentOpsTotal } from '@vault/modules/health';
 
 const gunzipAsync = promisify(gunzip);
 const MAX_DECOMPRESSED_INDEX_BYTES = 64 * 1024 * 1024;
@@ -312,6 +313,11 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
                 byteIdentical: result.byteEvidence.byteIdentical,
                 signatureValid: result.byteEvidence.signatureValid,
                 checkedByUserId: requestingUserId,
+            });
+            documentOpsTotal.inc({
+                operation: 'verify',
+                media_type: result.mediaType || 'application/pdf',
+                outcome: !result.byteEvidence.signatureValid ? 'invalid' : result.byteEvidence.byteIdentical ? 'verified' : 'modified',
             });
             return result;
         },

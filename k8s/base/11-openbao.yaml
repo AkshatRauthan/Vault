@@ -1,0 +1,92 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: openbao
+  namespace: vault
+spec:
+  serviceName: openbao
+  replicas: 1
+  selector:
+    matchLabels:
+      app: openbao
+  template:
+    metadata:
+      labels:
+        app: openbao
+    spec:
+      containers:
+        - name: openbao
+          image: openbao/openbao:2.7.0
+          args:
+            - server
+            - -config=/bao/config/openbao.hcl
+          ports:
+            - name: https
+              containerPort: 8200
+            - name: cluster
+              containerPort: 8201
+          securityContext:
+            capabilities:
+              add: ["IPC_LOCK"]
+          volumeMounts:
+            - name: openbao-data
+              mountPath: /openbao/data
+            - name: openbao-config
+              mountPath: /bao/config
+              readOnly: true
+            - name: openbao-tls
+              mountPath: /bao/tls
+              readOnly: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /v1/sys/health?standbyok=true&sealedcode=200&uninitcode=200
+              port: 8200
+              scheme: HTTPS
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: 8200
+            initialDelaySeconds: 15
+            periodSeconds: 15
+      volumes:
+        - name: openbao-config
+          configMap:
+            name: openbao-config
+        - name: openbao-tls
+          secret:
+            secretName: openbao-tls
+  volumeClaimTemplates:
+    - metadata:
+        name: openbao-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: openbao
+  namespace: vault
+  labels:
+    app: openbao
+spec:
+  selector:
+    app: openbao
+  ports:
+    - name: https
+      port: 8200
+      targetPort: 8200
+    - name: cluster
+      port: 8201
+      targetPort: 8201
