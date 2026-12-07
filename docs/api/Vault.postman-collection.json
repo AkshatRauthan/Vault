@@ -1,0 +1,1726 @@
+{
+  "info": {
+    "_postman_id": "7b3e6a0e-8d3b-4c5a-9b2a-9a4e1f7c8801",
+    "name": "Vault API (Complete)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "try {",
+          "  const j = pm.response.json();",
+          "  if (j && j.csrfToken) pm.environment.set(\"csrfToken\", j.csrfToken);",
+          "  if (j && j.user && j.user.userId) pm.environment.set(\"userId\", j.user.userId);",
+          "  if (j && j.document && j.document.documentId) pm.environment.set(\"documentId\", j.document.documentId);",
+          "  if (j && j.version && j.version.versionId) pm.environment.set(\"versionId\", j.version.versionId);",
+          "  if (j && j.key && j.key.keyId) pm.environment.set(\"keyId\", j.key.keyId);",
+          "  if (j && j.organisation && j.organisation.orgId) pm.environment.set(\"orgId\", j.organisation.orgId);",
+          "  if (j && j.request && j.request.requestId) pm.environment.set(\"cosignRequestId\", j.request.requestId);",
+          "} catch (e) {}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Get Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/register",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Vault User\",\n  \"tag\": \"vault_user\",\n  \"email\": \"user@example.com\",\n  \"password\": \"Vault@Password123!\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/login",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"user@example.com\",\n  \"password\": \"Vault@Password123!\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Me",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/auth/me",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Reauth",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/reauth",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "reauth"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"password\": \"Vault@Password123!\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Change Password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/change-password",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "change-password"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"Vault@Password123!\",\n  \"newPassword\": \"Vault@Password456!\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List Sessions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/auth/sessions",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "sessions"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Revoke Session",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/sessions/{{sessionRef}}",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "sessions",
+                "{{sessionRef}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Send Email OTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/verify-email/send",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "verify-email",
+                "send"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Confirm Email OTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/verify-email/confirm",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "verify-email",
+                "confirm"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"otp\": \"123456\"\n}"
+            }
+          }
+        },
+        {
+          "name": "TOTP Setup",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/totp/setup",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "totp",
+                "setup"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "TOTP Enable",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/totp/enable",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "totp",
+                "enable"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"123456\"\n}"
+            }
+          }
+        },
+        {
+          "name": "TOTP Disable",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/totp/disable",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "totp",
+                "disable"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"password\": \"Vault@Password123!\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/logout",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Logout All",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/auth/logout-all",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "auth",
+                "logout-all"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Users",
+      "item": [
+        {
+          "name": "Check Tag Availability",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/users/tag-availability?tag=vault_user",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "users",
+                "tag-availability"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Profile",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/users/me",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "users",
+                "me"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Updated Name\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Upload Avatar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/users/me/avatar",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "users",
+                "me",
+                "avatar"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete Avatar",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/users/me/avatar",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "users",
+                "me",
+                "avatar"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Avatar",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/users/{{userId}}/avatar",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "users",
+                "{{userId}}",
+                "avatar"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Keys",
+      "item": [
+        {
+          "name": "List My Keys",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/keys/me",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "keys",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create Key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/keys",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "keys"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Primary Signing Key\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Rename Key",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/keys/{{keyId}}",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "keys",
+                "{{keyId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Renamed Signing Key\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Rotate Key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/keys/rotate",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "keys",
+                "rotate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"keyId\": \"{{keyId}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Revoke Key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/keys/revoke",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "keys",
+                "revoke"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"keyId\": \"{{keyId}}\",\n  \"reason\": \"other\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Get Public Key Version",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/keys/{{keyId}}/versions/{{keyVersion}}/public",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "keys",
+                "{{keyId}}",
+                "versions",
+                "{{keyVersion}}",
+                "public"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Documents",
+      "item": [
+        {
+          "name": "Upload & Sign (PDF/DOCX/XLSX/PPTX)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/documents",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": ""
+                },
+                {
+                  "key": "displayName",
+                  "value": "Signed Document",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "List Documents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/documents",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List Versions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/documents/{{documentId}}/versions",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}",
+                "versions"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Version",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/documents/{{documentId}}/versions/{{versionId}}",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}",
+                "versions",
+                "{{versionId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Download Proof-Embedded File",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/documents/{{documentId}}/versions/{{versionId}}/download",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}",
+                "versions",
+                "{{versionId}}",
+                "download"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Public Proof",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/documents/{{documentId}}/versions/{{versionId}}/proof",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}",
+                "versions",
+                "{{versionId}}",
+                "proof"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List Verification Events",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/documents/{{documentId}}/versions/{{versionId}}/verifications",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}",
+                "versions",
+                "{{versionId}}",
+                "verifications"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Verify Lookup",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/documents/{{documentId}}/versions/{{versionId}}/verify",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}",
+                "versions",
+                "{{versionId}}",
+                "verify"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Verify Embedded",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/documents/verify-embedded",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents",
+                "verify-embedded"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Document",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/documents/{{documentId}}",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"displayName\": \"Updated Title\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete Version",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/documents/{{documentId}}/versions/{{versionId}}",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}",
+                "versions",
+                "{{versionId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete Document",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/documents/{{documentId}}",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "documents",
+                "{{documentId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Organisations",
+      "item": [
+        {
+          "name": "List My Organisations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/organisations",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "organisations"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create Organisation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/organisations",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "organisations"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Acme Legal\",\n  \"slug\": \"acme-legal\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Join by Code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/organisations/join",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "organisations",
+                "join"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{inviteCode}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List Incoming Invitations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/organisations/invitations",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "organisations",
+                "invitations"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Accept Invitation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/organisations/invitations/{{invitationId}}/accept",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "organisations",
+                "invitations",
+                "{{invitationId}}",
+                "accept"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Decline Invitation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/organisations/invitations/{{invitationId}}/decline",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "organisations",
+                "invitations",
+                "{{invitationId}}",
+                "decline"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Get Organisation Details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/organisations/{{orgId}}",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "organisations",
+                "{{orgId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List Organisation Activity",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/organisations/{{orgId}}/activity",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "organisations",
+                "{{orgId}}",
+                "activity"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Organisation",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/organisations/{{orgId}}",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "organisations",
+                "{{orgId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Acme Legal Updated\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete Organisation",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/organisations/{{orgId}}",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "organisations",
+                "{{orgId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Upload Org Logo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/organisations/{{orgId}}/logo",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "organisations",
+                "{{orgId}}",
+                "logo"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete Org Logo",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/organisations/{{orgId}}/logo",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "organisations",
+                "{{orgId}}",
+                "logo"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List Invites",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/organisations/{{orgId}}/invites",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "organisations",
+                "{{orgId}}",
+                "invites"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create Invite",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/organisations/{{orgId}}/invites",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "organisations",
+                "{{orgId}}",
+                "invites"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"member\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Revoke Invite",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/organisations/{{orgId}}/invites/{{invitationId}}",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "organisations",
+                "{{orgId}}",
+                "invites",
+                "{{invitationId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Member Role",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/organisations/{{orgId}}/members/{{targetUserId}}",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "organisations",
+                "{{orgId}}",
+                "members",
+                "{{targetUserId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"admin\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Remove Member",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/organisations/{{orgId}}/members/{{targetUserId}}",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "organisations",
+                "{{orgId}}",
+                "members",
+                "{{targetUserId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Co-Sign",
+      "item": [
+        {
+          "name": "List Inbox",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/cosign/inbox",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "cosign",
+                "inbox"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List Version Requests",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiBase}}/cosign/documents/{{documentId}}/versions/{{versionId}}",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "cosign",
+                "documents",
+                "{{documentId}}",
+                "versions",
+                "{{versionId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create Co-Sign Request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/cosign/requests",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "cosign",
+                "requests"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"documentId\": \"{{documentId}}\",\n  \"versionId\": \"{{versionId}}\",\n  \"identifier\": \"{{targetTag}}\",\n  \"note\": \"Please co-sign\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Sign Request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/cosign/requests/{{cosignRequestId}}/sign",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "cosign",
+                "requests",
+                "{{cosignRequestId}}",
+                "sign"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Decline Request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/cosign/requests/{{cosignRequestId}}/decline",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "cosign",
+                "requests",
+                "{{cosignRequestId}}",
+                "decline"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Revoke Request",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/cosign/requests/{{cosignRequestId}}",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "cosign",
+                "requests",
+                "{{cosignRequestId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Remind Request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiBase}}/cosign/requests/{{cosignRequestId}}/remind",
+              "host": [
+                "{{apiBase}}"
+              ],
+              "path": [
+                "cosign",
+                "requests",
+                "{{cosignRequestId}}",
+                "remind"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

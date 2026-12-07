@@ -1,12 +1,26 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowDownToLine, ArrowRight, CheckCircle2, ChevronRight, ChevronsLeft, ChevronsRight, FileCheck2, Link2, Maximize2, Minimize2, UploadCloud, X, XCircle } from 'lucide-react';
-import { api, MAX_UPLOAD_BYTES, type ParagraphChange, type ProofBundle, type VerificationResult } from '../lib/api';
+import {
+  api,
+  DOCX_MEDIA_TYPE,
+  isSupportedDocumentFile,
+  MAX_UPLOAD_BYTES,
+  PPTX_MEDIA_TYPE,
+  SUPPORTED_DOCUMENT_ACCEPT,
+  XLSX_MEDIA_TYPE,
+  type ParagraphChange,
+  type ProofBundle,
+  type VerificationResult,
+} from '../lib/api';
 import { errorMessage, formatBytes, formatDate, shortId, titleCase } from '../lib/format';
 import { Avatar, Button, Notice, PageHeading, Status } from '../components/UI';
 import { PublicLayout } from '../components/Layouts';
 import { useAuth } from '../auth/AuthContext';
 import { PdfDiffLegend, PdfEvidenceViewer } from '../components/PdfEvidenceViewer';
+import { DocxEvidenceViewer } from '../components/DocxEvidenceViewer';
+import { XlsxEvidenceViewer } from '../components/XlsxEvidenceViewer';
+import { PptxEvidenceViewer } from '../components/PptxEvidenceViewer';
 
 export function VerifyPage() {
   const { documentId = '', versionId = '' } = useParams();
@@ -23,9 +37,9 @@ export function VerifyPage() {
       setFile(null);
       return;
     }
-    if (next.type !== 'application/pdf' && !next.name.toLowerCase().endsWith('.pdf')) {
+    if (!isSupportedDocumentFile(next)) {
       setFile(null);
-      setError('Choose a PDF file.');
+      setError('Choose a PDF, DOCX, XLSX, or PPTX file.');
       return;
     }
     if (next.size > MAX_UPLOAD_BYTES) {
@@ -57,11 +71,11 @@ export function VerifyPage() {
     event.preventDefault();
     setError('');
     if (!file) {
-      setError('Choose the candidate PDF you want to verify.');
+      setError('Choose the candidate PDF, DOCX, XLSX, or PPTX you want to verify.');
       return;
     }
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      setError('Choose a PDF file.');
+    if (!isSupportedDocumentFile(file)) {
+      setError('Choose a PDF, DOCX, XLSX, or PPTX file.');
       return;
     }
     setBusy(true);
@@ -88,9 +102,9 @@ export function VerifyPage() {
           <Link to={`/proof/${documentId}/${versionId}`}>View proof record →</Link>
         </div>
         <PageHeading
-          eyebrow="VERIFY A PDF"
+          eyebrow="VERIFY A DOCUMENT"
           title="Check a document for changes"
-          description="Upload your PDF below. Vault will verify its digital signature and highlight any paragraphs that were added, edited, removed, or moved."
+          description="Upload your PDF, DOCX, XLSX, or PPTX below. Vault will verify its digital signature and highlight any content that was added, edited, removed, or moved."
         />
         <div className="verification-reference">
           <div>
@@ -132,16 +146,16 @@ export function VerifyPage() {
               }}
             >
               <UploadCloud size={26} />
-              <strong>{file ? file.name : 'Drop your PDF here or click to browse'}</strong>
+              <strong>{file ? file.name : 'Drop your PDF, DOCX, XLSX, or PPTX here'}</strong>
               <span>
                 {file
                   ? `${formatBytes(file.size)} · ready to check`
-                  : 'Select the PDF copy you want to verify against the original.'}
+                  : 'Select the document copy you want to verify against the original.'}
               </span>
               <input
                 id="candidate-pdf"
                 type="file"
-                accept="application/pdf,.pdf"
+                accept={SUPPORTED_DOCUMENT_ACCEPT}
                 onChange={(e) => chooseCandidate(e.target.files?.[0] || null)}
               />
             </label>
@@ -149,13 +163,13 @@ export function VerifyPage() {
           <div className="verify-privacy-note">
             <FileCheck2 size={17} />
             <p>
-              Anyone can verify a PDF without an account. For privacy, only the document owner can read the original
+              Anyone can verify a document without an account. For privacy, only the document owner can read the original
               text—public checks still highlight where changes happened.
             </p>
           </div>
           {error ? <Notice kind="error">{error}</Notice> : null}
           <Button type="submit" block loading={busy} disabled={!file}>
-            Check PDF now <ArrowRight size={16} />
+            Check document now <ArrowRight size={16} />
           </Button>
         </form>
       </main>
@@ -169,7 +183,68 @@ export function VerifyResultsPage() {
   const state = location.state as { result?: VerificationResult; file?: File; fileName?: string; embeddedProof?: boolean } | null;
   const result = state?.result;
   const file = state?.file;
+  const lowerName = file?.name.toLowerCase() ?? '';
+  const docKind: 'pdf' | 'docx' | 'xlsx' | 'pptx' =
+    result?.mediaType === DOCX_MEDIA_TYPE || lowerName.endsWith('.docx')
+      ? 'docx'
+      : result?.mediaType === XLSX_MEDIA_TYPE || lowerName.endsWith('.xlsx')
+        ? 'xlsx'
+        : result?.mediaType === PPTX_MEDIA_TYPE || lowerName.endsWith('.pptx')
+          ? 'pptx'
+          : 'pdf';
   const embeddedProof = Boolean(state?.embeddedProof);
+
+  const renderEvidenceViewer = (opts: {
+    targetFile: File | Blob;
+    viewerChanges?: ParagraphChange[];
+    snapshotSide?: 'original' | 'current' | 'unified';
+    title: string;
+    controlledPage?: number;
+    onPageChange?: (page: number) => void;
+    controlledZoom?: number;
+    onZoomChange?: (zoom: number) => void;
+    controlledScroll?: { top: number; left: number } | null;
+    onScrollChange?: (pos: { top: number; left: number }) => void;
+    highlightedSegmentId?: string | null;
+  }) => {
+    const commonProps = {
+      file: opts.targetFile,
+      changes: opts.viewerChanges,
+      snapshotSide: opts.snapshotSide,
+      title: opts.title,
+      controlledZoom: opts.controlledZoom,
+      onZoomChange: opts.onZoomChange,
+      controlledScroll: opts.controlledScroll,
+      onScrollChange: opts.onScrollChange,
+      highlightedSegmentId: opts.highlightedSegmentId,
+    };
+    if (docKind === 'docx') return <DocxEvidenceViewer {...commonProps} />;
+    if (docKind === 'xlsx') {
+      return (
+        <XlsxEvidenceViewer
+          {...commonProps}
+          controlledPage={opts.controlledPage}
+          onPageChange={opts.onPageChange}
+        />
+      );
+    }
+    if (docKind === 'pptx') {
+      return (
+        <PptxEvidenceViewer
+          {...commonProps}
+          controlledPage={opts.controlledPage}
+          onPageChange={opts.onPageChange}
+        />
+      );
+    }
+    return (
+      <PdfEvidenceViewer
+        {...commonProps}
+        controlledPage={opts.controlledPage}
+        onPageChange={opts.onPageChange}
+      />
+    );
+  };
   const { user } = useAuth();
   const [originalFile, setOriginalFile] = useState<Blob | null>(null);
   const [proofMeta, setProofMeta] = useState<ProofBundle | null>(null);
@@ -244,10 +319,10 @@ export function VerifyResultsPage() {
           <PageHeading
             eyebrow="VERIFICATION REPORT"
             title="Candidate report unavailable"
-            description="This report is kept in the browser navigation state and is no longer available in this tab. Submit the candidate PDF again to generate a fresh report."
+            description="This report is kept in the browser navigation state and is no longer available in this tab. Submit the candidate document again to generate a fresh report."
           />
           <Link className="button button-primary" to={`/verify/${documentId}/${versionId}`}>
-            Upload candidate PDF <ArrowRight size={15} />
+            Upload candidate document <ArrowRight size={15} />
           </Link>
         </main>
       </PublicLayout>
@@ -392,7 +467,7 @@ export function VerifyResultsPage() {
     <PublicLayout>
       <main className="results-page page-width">
         <div className="back-link-row">
-          <Link to={`/verify/${documentId}/${versionId}`}>← Verify another PDF</Link>
+          <Link to={`/verify/${documentId}/${versionId}`}>← Verify another document</Link>
           <Link to={`/proof/${documentId}/${versionId}`}>Open proof record →</Link>
         </div>
         <div className="results-heading">
@@ -403,13 +478,13 @@ export function VerifyResultsPage() {
                 ? 'Signature could not be verified.'
                 : exactMatch
                   ? 'Exact match — no changes.'
-                  : 'Changes detected in this PDF.'}
+                  : 'Changes detected in this document.'}
             </h1>
             <p>
-              {state?.fileName || 'Uploaded PDF'} compared against signed version <code>{shortId(versionId, 10)}</code>.
+              {state?.fileName || 'Uploaded document'} compared against signed version <code>{shortId(versionId, 10)}</code>.
             </p>
             <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginTop: '0.5rem', alignItems: 'center' }}>
-              {embeddedProof ? <Status state="ok">Verified via embedded PDF proof</Status> : null}
+              {embeddedProof ? <Status state="ok">Verified via embedded proof</Status> : null}
               <Button variant="secondary" size="small" onClick={downloadReceipt}>
                 <ArrowDownToLine size={14} /> Download receipt
               </Button>
@@ -491,8 +566,8 @@ export function VerifyResultsPage() {
                 <h3>File check</h3>
                 <p>
                   {(byte.candidateSize ?? 0) > 0
-                    ? `Your PDF (${formatBytes(byte.candidateSize)}) was read safely and prepared for verification.`
-                    : 'The uploaded file could not be read as a valid PDF.'}
+                    ? `Your document (${formatBytes(byte.candidateSize)}) was read safely and prepared for verification.`
+                    : 'The uploaded file could not be read as a valid document.'}
                 </p>
               </div>
             </article>
@@ -648,7 +723,7 @@ export function VerifyResultsPage() {
               <div className="changes-view-controls">
                 {originalFile && file ? (
                   <>
-                    <div className="view-mode-switch" role="group" aria-label="PDF view mode">
+                    <div className="view-mode-switch" role="group" aria-label="Document view mode">
                       <button
                         type="button"
                         aria-pressed={!sideBySide}
@@ -682,7 +757,7 @@ export function VerifyResultsPage() {
                     variant="secondary"
                     size="small"
                     onClick={() => setFullscreen(true)}
-                    aria-label="Open full-screen PDF viewer"
+                    aria-label="Open full-screen document viewer"
                   >
                     <Maximize2 size={14} /> Full screen
                   </Button>
@@ -773,49 +848,49 @@ export function VerifyResultsPage() {
                 <PdfDiffLegend changes={changes} />
                 {sideBySide && originalFile ? (
                   <div className="pdf-comparison-grid">
-                    <PdfEvidenceViewer
-                      file={originalFile}
-                      changes={changes}
-                      snapshotSide="original"
-                      title="Signed original"
-                      controlledPage={originalPage}
-                      onPageChange={handleOriginalPageChange}
-                      controlledZoom={syncPages ? zoom : undefined}
-                      onZoomChange={syncPages ? setZoom : undefined}
-                      controlledScroll={syncPages ? scrollPos : undefined}
-                      onScrollChange={syncPages ? setScrollPos : undefined}
-                      highlightedSegmentId={selectedSegmentId}
-                    />
-                    <PdfEvidenceViewer
-                      file={file}
-                      changes={changes}
-                      snapshotSide="current"
-                      title="Candidate PDF"
-                      controlledPage={candidatePage}
-                      onPageChange={handleCandidatePageChange}
-                      controlledZoom={syncPages ? zoom : undefined}
-                      onZoomChange={syncPages ? setZoom : undefined}
-                      controlledScroll={syncPages ? scrollPos : undefined}
-                      onScrollChange={syncPages ? setScrollPos : undefined}
-                      highlightedSegmentId={selectedSegmentId}
-                    />
+                    {renderEvidenceViewer({
+                      targetFile: originalFile,
+                      viewerChanges: changes,
+                      snapshotSide: 'original',
+                      title: 'Signed original',
+                      controlledPage: originalPage,
+                      onPageChange: handleOriginalPageChange,
+                      controlledZoom: syncPages ? zoom : undefined,
+                      onZoomChange: syncPages ? setZoom : undefined,
+                      controlledScroll: syncPages ? scrollPos : undefined,
+                      onScrollChange: syncPages ? setScrollPos : undefined,
+                      highlightedSegmentId: selectedSegmentId,
+                    })}
+                    {renderEvidenceViewer({
+                      targetFile: file,
+                      viewerChanges: changes,
+                      snapshotSide: 'current',
+                      title: `Candidate ${docKind.toUpperCase()}`,
+                      controlledPage: candidatePage,
+                      onPageChange: handleCandidatePageChange,
+                      controlledZoom: syncPages ? zoom : undefined,
+                      onZoomChange: syncPages ? setZoom : undefined,
+                      controlledScroll: syncPages ? scrollPos : undefined,
+                      onScrollChange: syncPages ? setScrollPos : undefined,
+                      highlightedSegmentId: selectedSegmentId,
+                    })}
                   </div>
                 ) : (
-                  <PdfEvidenceViewer
-                    file={file}
-                    changes={changes}
-                    snapshotSide="unified"
-                    title="Document changes"
-                    controlledPage={candidatePage}
-                    onPageChange={handleCandidatePageChange}
-                    controlledZoom={zoom}
-                    onZoomChange={setZoom}
-                    highlightedSegmentId={selectedSegmentId}
-                  />
+                  renderEvidenceViewer({
+                    targetFile: file,
+                    viewerChanges: changes,
+                    snapshotSide: 'unified',
+                    title: 'Document changes',
+                    controlledPage: candidatePage,
+                    onPageChange: handleCandidatePageChange,
+                    controlledZoom: zoom,
+                    onZoomChange: setZoom,
+                    highlightedSegmentId: selectedSegmentId,
+                  })
                 )}
               </div>
             ) : (
-              <Notice kind="info">Reload the candidate PDF to see page highlights.</Notice>
+              <Notice kind="info">Reload the candidate document to see page highlights.</Notice>
             )}
 
             {fullscreen && file ? (
@@ -823,7 +898,7 @@ export function VerifyResultsPage() {
                 className="pdf-fullscreen-backdrop"
                 role="dialog"
                 aria-modal="true"
-                aria-label="Full screen PDF diff viewer"
+                aria-label="Full screen document diff viewer"
                 onMouseDown={(e) => {
                   if (e.target === e.currentTarget) setFullscreen(false);
                 }}
@@ -905,45 +980,45 @@ export function VerifyResultsPage() {
                   <div className="pdf-fullscreen-body">
                     {sideBySide && originalFile ? (
                       <div className="pdf-comparison-grid">
-                        <PdfEvidenceViewer
-                          file={originalFile}
-                          changes={changes}
-                          snapshotSide="original"
-                          title="Signed original"
-                          controlledPage={originalPage}
-                          onPageChange={handleOriginalPageChange}
-                          controlledZoom={syncPages ? zoom : undefined}
-                          onZoomChange={syncPages ? setZoom : undefined}
-                          controlledScroll={syncPages ? scrollPos : undefined}
-                          onScrollChange={syncPages ? setScrollPos : undefined}
-                          highlightedSegmentId={selectedSegmentId}
-                        />
-                        <PdfEvidenceViewer
-                          file={file}
-                          changes={changes}
-                          snapshotSide="current"
-                          title="Candidate PDF"
-                          controlledPage={candidatePage}
-                          onPageChange={handleCandidatePageChange}
-                          controlledZoom={syncPages ? zoom : undefined}
-                          onZoomChange={syncPages ? setZoom : undefined}
-                          controlledScroll={syncPages ? scrollPos : undefined}
-                          onScrollChange={syncPages ? setScrollPos : undefined}
-                          highlightedSegmentId={selectedSegmentId}
-                        />
+                        {renderEvidenceViewer({
+                          targetFile: originalFile,
+                          viewerChanges: changes,
+                          snapshotSide: 'original',
+                          title: 'Signed original',
+                          controlledPage: originalPage,
+                          onPageChange: handleOriginalPageChange,
+                          controlledZoom: syncPages ? zoom : undefined,
+                          onZoomChange: syncPages ? setZoom : undefined,
+                          controlledScroll: syncPages ? scrollPos : undefined,
+                          onScrollChange: syncPages ? setScrollPos : undefined,
+                          highlightedSegmentId: selectedSegmentId,
+                        })}
+                        {renderEvidenceViewer({
+                          targetFile: file,
+                          viewerChanges: changes,
+                          snapshotSide: 'current',
+                          title: `Candidate ${docKind.toUpperCase()}`,
+                          controlledPage: candidatePage,
+                          onPageChange: handleCandidatePageChange,
+                          controlledZoom: syncPages ? zoom : undefined,
+                          onZoomChange: syncPages ? setZoom : undefined,
+                          controlledScroll: syncPages ? scrollPos : undefined,
+                          onScrollChange: syncPages ? setScrollPos : undefined,
+                          highlightedSegmentId: selectedSegmentId,
+                        })}
                       </div>
                     ) : (
-                      <PdfEvidenceViewer
-                        file={file}
-                        changes={changes}
-                        snapshotSide="unified"
-                        title="Document changes"
-                        controlledPage={candidatePage}
-                        onPageChange={handleCandidatePageChange}
-                        controlledZoom={zoom}
-                        onZoomChange={setZoom}
-                        highlightedSegmentId={selectedSegmentId}
-                      />
+                      renderEvidenceViewer({
+                        targetFile: file,
+                        viewerChanges: changes,
+                        snapshotSide: 'unified',
+                        title: 'Document changes',
+                        controlledPage: candidatePage,
+                        onPageChange: handleCandidatePageChange,
+                        controlledZoom: zoom,
+                        onZoomChange: setZoom,
+                        highlightedSegmentId: selectedSegmentId,
+                      })
                     )}
                   </div>
                 </div>
@@ -1049,8 +1124,11 @@ export function VerifyResultsPage() {
         {!result.paragraphEvidence && file ? (
           <section className="proof-section" style={{ marginBottom: '1.5rem' }}>
             <div className="eyebrow">DOCUMENT PREVIEW</div>
-            <h2>Verified PDF</h2>
-            <PdfEvidenceViewer file={file} title={state?.fileName || 'Candidate PDF'} />
+            <h2>Verified {docKind.toUpperCase()}</h2>
+            {renderEvidenceViewer({
+              targetFile: file,
+              title: state?.fileName || `Candidate ${docKind.toUpperCase()}`,
+            })}
           </section>
         ) : null}
 

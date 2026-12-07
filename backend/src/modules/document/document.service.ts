@@ -7,7 +7,10 @@ import { StatusCodes } from 'http-status-codes';
 import {
     buildManifest,
     buildPdfParagraphManifest,
+    DOCX_PARAGRAPH_PROFILE,
     PDF_PARAGRAPH_PROFILE,
+    PPTX_SLIDE_PROFILE,
+    XLSX_SHEET_PROFILE,
     manifestSigningBytes,
     type IDocumentHandler,
     type IPreflightAcceptance,
@@ -16,6 +19,7 @@ import {
 import { ChunkFingerprinter, canonicalBytes, type IFingerprintResult } from '@core/crypto';
 import { createDocumentHandlerRegistry, type IDocumentHandlerRegistry } from '@core/documents';
 import { extractVaultProofFromPdf } from '@core/pdf';
+import { extractVaultProofFromZip } from '@core/ooxml/zip-proof';
 
 import { uploadDocument, deleteDocument as removeStoredDocument, deleteDocuments as removeStoredDocuments } from '@vault/infra/storage';
 import { IKeyContext, IKeyService } from '@vault/modules/keys';
@@ -81,9 +85,11 @@ export interface IDocumentServiceDeps {
 }
 
 /** Registers every supported format's handler. Adding XLSX/DOCX later means one more line here. */
-export const createDefaultHandlerRegistry = (pdfHandler: IDocumentHandler): IDocumentHandlerRegistry => {
+export const createDefaultHandlerRegistry = (...handlers: IDocumentHandler[]): IDocumentHandlerRegistry => {
     const registry = createDocumentHandlerRegistry();
-    registry.register(pdfHandler);
+    for (const handler of handlers) {
+        registry.register(handler);
+    }
     return registry;
 };
 
@@ -139,12 +145,23 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
             key: { keyId: keyRecord.keyId, keyVersion: keyRecord.keyVersion },
         };
 
-        if (acceptance.contentEvidence && acceptance.contentEvidence.profile !== PDF_PARAGRAPH_PROFILE) {
-            throw new CustomError('Unsupported PDF content-evidence profile', StatusCodes.SERVICE_UNAVAILABLE, false);
+        if (
+            acceptance.contentEvidence &&
+            acceptance.contentEvidence.profile !== PDF_PARAGRAPH_PROFILE &&
+            acceptance.contentEvidence.profile !== DOCX_PARAGRAPH_PROFILE &&
+            acceptance.contentEvidence.profile !== XLSX_SHEET_PROFILE &&
+            acceptance.contentEvidence.profile !== PPTX_SLIDE_PROFILE
+        ) {
+            throw new CustomError('Unsupported content-evidence profile', StatusCodes.SERVICE_UNAVAILABLE, false);
         }
         const manifest = acceptance.contentEvidence
             ? buildPdfParagraphManifest({
                 ...sharedInput,
+                profile: acceptance.contentEvidence.profile as
+                    | typeof PDF_PARAGRAPH_PROFILE
+                    | typeof DOCX_PARAGRAPH_PROFILE
+                    | typeof XLSX_SHEET_PROFILE
+                    | typeof PPTX_SLIDE_PROFILE,
                 textEvidence: {
                     pageCount: acceptance.contentEvidence.unitCount,
                     segmentCount: acceptance.contentEvidence.segmentCount ?? 0,
@@ -178,28 +195,38 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
          */
         async upload(req: IUploadRequest): Promise<IUploadResult | IUploadRejection> {
             // Segregate any existing Vault embedded proof/signature before preflight and fingerprinting.
-            const { rawPdf } = extractVaultProofFromPdf(req.fileBuffer);
-            const handler = registry.resolve(rawPdf.subarray(0, PREFLIGHT_HEAD_BYTES));
+            const isZip = req.fileBuffer.length >= 4 && req.fileBuffer.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+            const rawBytes = isZip
+                ? extractVaultProofFromZip(req.fileBuffer).rawZip
+                : extractVaultProofFromPdf(req.fileBuffer).rawPdf;
+            const handler = registry.resolve(rawBytes);
             if (!handler) {
                 return rejection('unsupported-media-type', `Supported types: ${registry.supportedMediaTypes().join(', ')}`);
             }
 
-            const acceptance = await handler.preflight(rawPdf);
+            const acceptance = await handler.preflight(rawBytes);
             if (!acceptance.accepted) return rejection(acceptance.reason, acceptance.detail);
 
             const fp = new ChunkFingerprinter();
-            fp.update(rawPdf);
+            fp.update(rawBytes);
             const fingerprint = fp.finalize();
 
             // Encrypt the retained paragraph index before signing. If OpenBao is unavailable, do not
             // create a paragraph proof whose localization index could not be stored for later verification.
             let encryptedTextRecords: string | undefined;
-            if (acceptance.contentEvidence?.profile === PDF_PARAGRAPH_PROFILE) {
-                if (acceptance.contentEvidence.rawUnits === undefined) {
+            const contentEvidence = acceptance.contentEvidence;
+            if (
+                contentEvidence &&
+                (contentEvidence.profile === PDF_PARAGRAPH_PROFILE ||
+                    contentEvidence.profile === DOCX_PARAGRAPH_PROFILE ||
+                    contentEvidence.profile === XLSX_SHEET_PROFILE ||
+                    contentEvidence.profile === PPTX_SLIDE_PROFILE)
+            ) {
+                if (contentEvidence.rawUnits === undefined) {
                     throw new CustomError('Paragraph index is unavailable; document was not signed', StatusCodes.SERVICE_UNAVAILABLE, false);
                 }
                 try {
-                    const serializedIndex = Buffer.from(JSON.stringify(acceptance.contentEvidence.rawUnits), 'utf8');
+                    const serializedIndex = Buffer.from(JSON.stringify(contentEvidence.rawUnits), 'utf8');
                     // Keep the stored and transmitted payload within the same decompression limit used by verification.
                     if (serializedIndex.length > MAX_PARAGRAPH_INDEX_JSON_BYTES) {
                         throw new CustomError('Paragraph index is too large to process safely', StatusCodes.REQUEST_TOO_LONG, false);
@@ -274,7 +301,7 @@ export const createDocumentService = (deps: IDocumentServiceDeps) => {
                         documentId: document.documentId,
                         versionId,
                     },
-                    rawPdf,
+                    rawBytes,
                 );
                 storagePath = stored.path;
             } catch (error) {

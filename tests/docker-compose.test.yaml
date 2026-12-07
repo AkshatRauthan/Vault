@@ -1,0 +1,27 @@
+services:
+  mailpit:
+    image: axllent/mailpit:latest # ~20 MB Alpine Go binary
+    container_name: vault-test-mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025" # SMTP
+      - "8025:8025" # Web UI & REST API (/api/v1/messages)
+    environment:
+      MP_MAX_MESSAGES: 500
+      MP_DATABASE: /data/mailpit.db
+    volumes:
+      - ./.docker/mailpit:/data
+
+  chromium:
+    image: chromedp/headless-shell:latest # ~280 MB Chromium-only headless shell
+    container_name: vault-test-chromium
+    restart: unless-stopped
+    init: true
+    shm_size: "1gb"
+    ports:
+      - "9222:9222"
+    command:
+      - "--no-sandbox"
+      - "--disable-gpu"
+      - "--remote-debugging-address=0.0.0.0"
+      - "--remote-debugging-port=9222"

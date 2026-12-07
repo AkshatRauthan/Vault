@@ -2,7 +2,7 @@ import { ED25519_PUBLIC_KEY_LENGTH, ED25519_SIGNATURE_LENGTH, verifyEd25519 } fr
 
 import { certificateSigningBytes, manifestSigningBytes } from './manifest';
 import { ICertificateCheck, IChainVerification, ICoSignatureRecord, IKeyCertificate, IPinnedPlatformKey, IProof, ISignedManifest } from './sign.types';
-import { CERTIFICATE_PURPOSE, CERTIFICATE_SCHEMA, MANIFEST_SCHEMA, SIGNING_ALGORITHM, STRICT_PROFILE, PDF_TEXT_PROFILE, TEXT_NORMALIZATION_VERSION, PDF_PARAGRAPH_PROFILE, PDF_PARAGRAPH_SEGMENTATION, PDF_PARAGRAPH_CANONICALIZATION } from './sign.constants';
+import { CERTIFICATE_PURPOSE, CERTIFICATE_SCHEMA, MANIFEST_SCHEMA, SIGNING_ALGORITHM, STRICT_PROFILE, PDF_TEXT_PROFILE, TEXT_NORMALIZATION_VERSION, PDF_PARAGRAPH_PROFILE, PDF_PARAGRAPH_SEGMENTATION, PDF_PARAGRAPH_CANONICALIZATION, DOCX_PARAGRAPH_PROFILE, DOCX_PARAGRAPH_SEGMENTATION, XLSX_SHEET_PROFILE, XLSX_ROW_SEGMENTATION, PPTX_SLIDE_PROFILE, PPTX_PARAGRAPH_SEGMENTATION } from './sign.constants';
 
 /**
  * Strict base64: standard alphabet with canonical padding and an exact decoded length.
@@ -24,10 +24,23 @@ const isSupportedManifest = (manifest: ISignedManifest): boolean => {
         const text = manifest.textEvidence;
         return text?.spec === PDF_TEXT_PROFILE && text.normalization === TEXT_NORMALIZATION_VERSION;
     }
-    if (manifest.profile === PDF_PARAGRAPH_PROFILE) {
+    if (
+        manifest.profile === PDF_PARAGRAPH_PROFILE ||
+        manifest.profile === DOCX_PARAGRAPH_PROFILE ||
+        manifest.profile === XLSX_SHEET_PROFILE ||
+        manifest.profile === PPTX_SLIDE_PROFILE
+    ) {
+        const expectedSeg =
+            manifest.profile === DOCX_PARAGRAPH_PROFILE
+                ? DOCX_PARAGRAPH_SEGMENTATION
+                : manifest.profile === XLSX_SHEET_PROFILE
+                  ? XLSX_ROW_SEGMENTATION
+                  : manifest.profile === PPTX_SLIDE_PROFILE
+                    ? PPTX_PARAGRAPH_SEGMENTATION
+                    : PDF_PARAGRAPH_SEGMENTATION;
         const text = manifest.textEvidence;
-        return text?.spec === PDF_PARAGRAPH_PROFILE &&
-            text.segmentation === PDF_PARAGRAPH_SEGMENTATION &&
+        return text?.spec === manifest.profile &&
+            text.segmentation === expectedSeg &&
             text.canonicalization === PDF_PARAGRAPH_CANONICALIZATION &&
             Number.isInteger(text.pageCount) && text.pageCount > 0 &&
             Number.isInteger(text.segmentCount) && text.segmentCount >= 0 &&

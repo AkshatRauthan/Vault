@@ -5,6 +5,12 @@ import {
     MANIFEST_SCHEMA,
     MERKLE_SPEC,
     PDF_TEXT_PROFILE,
+    DOCX_PARAGRAPH_PROFILE,
+    DOCX_PARAGRAPH_SEGMENTATION,
+    XLSX_SHEET_PROFILE,
+    XLSX_ROW_SEGMENTATION,
+    PPTX_SLIDE_PROFILE,
+    PPTX_PARAGRAPH_SEGMENTATION,
     PDF_PARAGRAPH_PROFILE,
     PDF_PARAGRAPH_SEGMENTATION,
     PDF_PARAGRAPH_CANONICALIZATION,
@@ -52,10 +58,22 @@ export interface IPdfTextManifest extends Omit<IManifest, 'profile'> {
 
 /** New paragraph-level PDF profile. Its algorithms are explicit signed metadata, not server defaults. */
 export interface IPdfParagraphManifest extends Omit<IManifest, 'profile'> {
-    profile: typeof PDF_PARAGRAPH_PROFILE;
+    profile:
+        | typeof PDF_PARAGRAPH_PROFILE
+        | typeof DOCX_PARAGRAPH_PROFILE
+        | typeof XLSX_SHEET_PROFILE
+        | typeof PPTX_SLIDE_PROFILE;
     textEvidence: {
-        spec: typeof PDF_PARAGRAPH_PROFILE;
-        segmentation: typeof PDF_PARAGRAPH_SEGMENTATION;
+        spec:
+            | typeof PDF_PARAGRAPH_PROFILE
+            | typeof DOCX_PARAGRAPH_PROFILE
+            | typeof XLSX_SHEET_PROFILE
+            | typeof PPTX_SLIDE_PROFILE;
+        segmentation:
+            | typeof PDF_PARAGRAPH_SEGMENTATION
+            | typeof DOCX_PARAGRAPH_SEGMENTATION
+            | typeof XLSX_ROW_SEGMENTATION
+            | typeof PPTX_PARAGRAPH_SEGMENTATION;
         canonicalization: typeof PDF_PARAGRAPH_CANONICALIZATION;
         pageCount: number;
         segmentCount: number;

@@ -18,13 +18,27 @@ import {
     type IParagraphIndex,
     type ITextEvidenceDiff,
 } from '@core/pdf';
-import { PDF_PARAGRAPH_PROFILE, PDF_TEXT_PROFILE, verifyCandidate, type IProof, type IVerificationResult } from '@core/sign';
+import { DOCX_MEDIA_TYPE, runDocxPreflight } from '@core/docx';
+import { XLSX_MEDIA_TYPE, runXlsxPreflight } from '@core/xlsx';
+import { PPTX_MEDIA_TYPE, runPptxPreflight } from '@core/pptx';
+import { extractVaultProofFromZip } from '@core/ooxml/zip-proof';
+import {
+    DOCX_PARAGRAPH_PROFILE,
+    PDF_PARAGRAPH_PROFILE,
+    PDF_TEXT_PROFILE,
+    PPTX_SLIDE_PROFILE,
+    XLSX_SHEET_PROFILE,
+    verifyCandidate,
+    type IProof,
+    type IVerificationResult,
+} from '@core/sign';
 import { DocumentRepository } from './document.repository';
 
 const gunzipAsync = promisify(gunzip);
 const MAX_DECOMPRESSED_INDEX_BYTES = 64 * 1024 * 1024;
 
 export interface IDocumentVerifyResult {
+    mediaType?: string;
     byteEvidence: IVerificationResult;
     /** Present only for legacy vault-pdf-text-v1 proofs. */
     textEvidence?: ITextEvidenceDiff;
@@ -156,30 +170,60 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
             };
         }
 
-        if (proof.manifest.profile !== PDF_PARAGRAPH_PROFILE || !('textEvidence' in proof.manifest)) {
-            return { byteEvidence };
+        const profile = proof.manifest.profile;
+        const isDocxParagraph = profile === DOCX_PARAGRAPH_PROFILE;
+        const isXlsxSheet = profile === XLSX_SHEET_PROFILE;
+        const isPptxSlide = profile === PPTX_SLIDE_PROFILE;
+        const mediaType = isDocxParagraph
+            ? DOCX_MEDIA_TYPE
+            : isXlsxSheet
+              ? XLSX_MEDIA_TYPE
+              : isPptxSlide
+                ? PPTX_MEDIA_TYPE
+                : 'application/pdf';
+        if (
+            (profile !== PDF_PARAGRAPH_PROFILE && !isDocxParagraph && !isXlsxSheet && !isPptxSlide) ||
+            !('textEvidence' in proof.manifest)
+        ) {
+            return { mediaType, byteEvidence };
         }
 
         const signedText = proof.manifest.textEvidence;
-        const candidatePreflight = await runPdfPreflight(rawCandidate, PreflightConfig);
+        const candidatePreflight = isDocxParagraph
+            ? await runDocxPreflight(rawCandidate, PreflightConfig)
+            : isXlsxSheet
+              ? await runXlsxPreflight(rawCandidate, PreflightConfig)
+              : isPptxSlide
+                ? await runPptxPreflight(rawCandidate, PreflightConfig)
+                : await runPdfPreflight(rawCandidate, PreflightConfig);
         if (!candidatePreflight.preflightPassed) {
             return {
+                mediaType,
                 byteEvidence,
-                ...unavailableParagraphEvidence('The uploaded PDF could not be extracted for paragraph comparison'),
+                ...unavailableParagraphEvidence(
+                    isDocxParagraph
+                        ? 'The uploaded DOCX could not be extracted for paragraph comparison'
+                        : isXlsxSheet
+                          ? 'The uploaded XLSX could not be extracted for sheet comparison'
+                          : isPptxSlide
+                            ? 'The uploaded PPTX could not be extracted for slide comparison'
+                            : 'The uploaded PDF could not be extracted for paragraph comparison',
+                ),
             };
         }
         // Parser output is part of the signed extraction context. Refuse to manufacture a diff when
-        // the verifier runs a different pdfjs/pdf-lib/qpdf toolchain than the one that created the proof.
+        // the verifier runs a different toolchain than the one that created the proof.
         if (candidatePreflight.parser !== proof.manifest.preflight.parser) {
             return {
+                mediaType,
                 byteEvidence,
-                ...unavailableParagraphEvidence('PDF extraction tool versions differ from the versions recorded in this proof'),
+                ...unavailableParagraphEvidence('Document extraction tool versions differ from the versions recorded in this proof'),
             };
         }
 
         const encryptedIndex = await encryptedIndexLoader();
         if (!encryptedIndex) {
-            return { byteEvidence, ...unavailableParagraphEvidence('The encrypted original paragraph index is missing') };
+            return { mediaType, byteEvidence, ...unavailableParagraphEvidence('The encrypted original paragraph index is missing') };
         }
 
         let originalIndex: IParagraphIndex;
@@ -192,14 +236,14 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
                 versionId,
                 error: error instanceof Error ? error.message : String(error),
             });
-            return { byteEvidence, ...unavailableParagraphEvidence('The original paragraph index could not be decrypted or read') };
+            return { mediaType, byteEvidence, ...unavailableParagraphEvidence('The original paragraph index could not be decrypted or read') };
         }
 
         if (
             originalIndex.pageCount !== signedText.pageCount ||
             originalIndex.pages.reduce((sum, page) => sum + page.paragraphs.length, 0) !== signedText.segmentCount
         ) {
-            return { byteEvidence, ...unavailableParagraphEvidence('The stored paragraph index does not match the signed page and paragraph counts') };
+            return { mediaType, byteEvidence, ...unavailableParagraphEvidence('The stored paragraph index does not match the signed page and paragraph counts') };
         }
 
         const paragraphEvidence = diffParagraphEvidence({
@@ -224,7 +268,7 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
                 words: undefined,
             }));
         }
-        return { byteEvidence, paragraphEvidence };
+        return { mediaType, byteEvidence, paragraphEvidence };
     };
 
     return {
@@ -236,8 +280,11 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
             const segmentIndex = await deps.proofRepository.findSegmentIndexByVersion(versionId);
             if (!proof || !segmentIndex) throw new CustomError('Proof not found for this version', StatusCodes.NOT_FOUND);
 
-            // Segregate raw PDF bytes from any embedded Vault metadata before verification/preflight.
-            const { rawPdf } = extractVaultProofFromPdf(candidate);
+            // Segregate raw document bytes from any embedded Vault metadata before verification/preflight.
+            const isZip = candidate.length >= 4 && candidate.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+            const rawBytes = isZip
+                ? extractVaultProofFromZip(candidate).rawZip
+                : extractVaultProofFromPdf(candidate).rawPdf;
 
             const result = await verifyAgainstProof({
                 versionId,
@@ -247,7 +294,7 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
                 textLeafHashes: proof.textLeafHashes,
                 encryptedIndexLoader: () => deps.proofRepository.findEncryptedTextRecords(versionId),
                 segmentIndex,
-                rawCandidate: rawPdf,
+                rawCandidate: rawBytes,
                 requestingUserId,
             });
 
@@ -270,12 +317,17 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
         },
 
         async verifyEmbedded(candidate: Buffer, requestingUserId?: string): Promise<IEmbeddedDocumentVerifyResult> {
-            const { rawPdf, payload, corrupted } = extractVaultProofFromPdf(candidate);
+            const isZip = candidate.length >= 4 && candidate.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+            const extracted = isZip ? extractVaultProofFromZip(candidate) : extractVaultProofFromPdf(candidate);
+            const rawBytes = isZip
+                ? (extracted as ReturnType<typeof extractVaultProofFromZip>).rawZip
+                : (extracted as ReturnType<typeof extractVaultProofFromPdf>).rawPdf;
+            const { payload, corrupted } = extracted;
             if (corrupted) {
-                throw new CustomError('The embedded Vault proof in this PDF is corrupted or malformed', StatusCodes.BAD_REQUEST);
+                throw new CustomError('The embedded Vault proof in this document is corrupted or malformed', StatusCodes.BAD_REQUEST);
             }
             if (!payload) {
-                throw new CustomError('This PDF does not contain an embedded Vault proof. Enter a Document ID and Version ID to verify.', StatusCodes.BAD_REQUEST);
+                throw new CustomError('This file does not contain an embedded Vault proof. Enter a Document ID and Version ID to verify.', StatusCodes.BAD_REQUEST);
             }
 
             // Look up ownerId if the record still exists in DB so owner-only text diffs are unlocked when signed in.
@@ -297,7 +349,7 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
                     chunkSize: payload.segmentIndex.chunkSize,
                     fileSize: payload.segmentIndex.fileSize,
                 },
-                rawCandidate: rawPdf,
+                rawCandidate: rawBytes,
                 requestingUserId,
             });
 

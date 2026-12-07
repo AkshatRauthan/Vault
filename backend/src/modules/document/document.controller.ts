@@ -7,6 +7,10 @@ import { CustomError } from '@shared';
 import { PreflightConfig } from '@vault/config';
 
 import { embedVaultProofInPdf, VAULT_EMBEDDED_PROOF_SCHEMA } from '@core/pdf';
+import { DOCX_MEDIA_TYPE } from '@core/docx';
+import { XLSX_MEDIA_TYPE } from '@core/xlsx';
+import { PPTX_MEDIA_TYPE } from '@core/pptx';
+import { embedVaultProofInZip } from '@core/ooxml/zip-proof';
 import { ProofRepository } from '@vault/modules/proof';
 import { downloadDocument } from '@vault/infra/storage';
 import { CosignService } from '@vault/modules/cosign';
@@ -188,7 +192,7 @@ export const DocumentController: Record<string, RequestHandler> = {
                 CosignService.listPublicCoSignatures(versionId),
             ]);
             if (proof && segmentIndex) {
-                outputBytes = embedVaultProofInPdf(rawBytes, {
+                const payload = {
                     schema: VAULT_EMBEDDED_PROOF_SCHEMA,
                     documentId,
                     versionId,
@@ -215,11 +219,26 @@ export const DocumentController: Record<string, RequestHandler> = {
                               })),
                           }
                         : {}),
-                });
+                };
+                const isOoxml =
+                    version.mediaType === DOCX_MEDIA_TYPE ||
+                    version.mediaType === XLSX_MEDIA_TYPE ||
+                    version.mediaType === PPTX_MEDIA_TYPE;
+                outputBytes = isOoxml
+                    ? embedVaultProofInZip(rawBytes, payload)
+                    : embedVaultProofInPdf(rawBytes, payload);
             }
         }
+        const ext =
+            version.mediaType === DOCX_MEDIA_TYPE
+                ? 'docx'
+                : version.mediaType === XLSX_MEDIA_TYPE
+                  ? 'xlsx'
+                  : version.mediaType === PPTX_MEDIA_TYPE
+                    ? 'pptx'
+                    : 'pdf';
         res.set('Content-Type', version.mediaType);
-        res.set('Content-Disposition', `attachment; filename="${documentId}-v${version.versionNumber}.pdf"`);
+        res.set('Content-Disposition', `attachment; filename="${documentId}-v${version.versionNumber}.${ext}"`);
         res.status(StatusCodes.OK).send(outputBytes);
     }),
 

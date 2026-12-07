@@ -19,16 +19,16 @@ export function PrivacyPolicyPage() {
           <section className="legal-card">
             <div className="legal-card-head">
               <Lock size={18} />
-              <h2>1. Your original PDFs &amp; extracted text</h2>
+              <h2>1. Your original documents &amp; extracted text</h2>
             </div>
             <p>
-              Vault never modifies the bytes of your uploaded PDF. When you sign a document, Vault stores the file and
+              Vault never modifies the bytes of your uploaded PDF, DOCX, XLSX, or PPTX. When you sign a document, Vault stores the file and
               encrypts extracted paragraph text using transit encryption so only authorized workspace owners and
               organisation members can inspect original text.
             </p>
             <p>
               During public verification without an account, anyone with a Document ID and Version ID can verify the
-              cryptographic signature and see where a candidate PDF differs, while the original signed text remains
+              cryptographic signature and see where a candidate document differs, while the original signed text remains
               private.
             </p>
           </section>
@@ -58,7 +58,7 @@ export function PrivacyPolicyPage() {
             <h2>4. Data retention &amp; deletion</h2>
             <p>
               You can delete documents, individual versions, profile avatars, or entire organisations you own directly
-              from your workspace. Deleting a document or version removes its stored PDF and proof records.
+              from your workspace. Deleting a document or version removes its stored file and proof records.
             </p>
           </section>
         </div>
@@ -78,7 +78,7 @@ export function TermsPage() {
         <PageHeading
           eyebrow="LEGAL"
           title="Terms of Service"
-          description="Clear terms governing the use of Vault for PDF signing, team co-signing, and verification."
+          description="Clear terms governing the use of Vault for document signing, team co-signing, and verification."
         />
         <div className="legal-sections">
           <section className="legal-card">
@@ -88,7 +88,7 @@ export function TermsPage() {
             </div>
             <p>
               Vault provides cryptographic fingerprinting, Ed25519 digital signatures, multi-party co-signing, and
-              tamper-localization tools for PDF documents. Vault is a technical verification platform and does not act as
+              tamper-localization tools for PDF, DOCX, XLSX, and PPTX documents. Vault is a technical verification platform and does not act as
               a legal counsel or government certificate authority.
             </p>
           </section>
@@ -104,7 +104,7 @@ export function TermsPage() {
           <section className="legal-card">
             <h2>3. Acceptable use</h2>
             <p>
-              Do not upload malicious executables, attempt to bypass PDF pre-flight security checks, or abuse public
+              Do not upload malicious executables, attempt to bypass document pre-flight security checks, or abuse public
               verification endpoints with automated scraping or denial-of-service traffic.
             </p>
           </section>
@@ -134,7 +134,7 @@ export function SecurityInfoPage() {
         <PageHeading
           eyebrow="ARCHITECTURE & TRUST"
           title="Security & Cryptography"
-          description="How Vault proves document authenticity and pinpoints tampering without modifying your PDF."
+          description="How Vault proves document authenticity and pinpoints tampering without modifying your original file."
         />
         <div className="legal-sections">
           <section className="legal-card">
@@ -143,8 +143,8 @@ export function SecurityInfoPage() {
               <h2>1. Zero-modification signing</h2>
             </div>
             <p>
-              Your uploaded PDF bytes remain untouched so the SHA-256 fingerprint never drifts. Cryptographic proof
-              manifests are signed with Ed25519 keys and can also be carried cleanly inside an embedded-proof PDF
+              Your uploaded document bytes remain untouched so the SHA-256 fingerprint never drifts. Cryptographic proof
+              manifests are signed with Ed25519 keys and can also be carried cleanly inside an embedded-proof PDF, DOCX, XLSX, or PPTX
               export for offline sharing.
             </p>
           </section>
@@ -152,7 +152,7 @@ export function SecurityInfoPage() {
           <section className="legal-card">
             <h2>2. Byte-level &amp; paragraph-level checks</h2>
             <p>
-              Every verification runs through a transparent 5-stage pipeline: PDF pre-flight validation, Ed25519
+              Every verification runs through a transparent 5-stage pipeline: format pre-flight validation, Ed25519
               signature &amp; co-signer verification, 64 KiB Merkle tree byte comparison, paragraph &amp; word-level
               layout diffing, and an exportable JSON audit receipt.
             </p>
@@ -168,7 +168,7 @@ export function SecurityInfoPage() {
           </section>
         </div>
         <div className="legal-footer-nav">
-          <Link to="/verify" className="text-link">Verify a PDF now →</Link>
+          <Link to="/verify" className="text-link">Verify a document now →</Link>
           <Link to="/privacy" className="text-link">Privacy Policy →</Link>
         </div>
       </main>
@@ -213,7 +213,7 @@ export function ContactPage() {
                 explore our self-serve guides.
               </p>
               <div className="contact-links">
-                <Link to="/verify" className="text-link">Verify a PDF →</Link>
+                <Link to="/verify" className="text-link">Verify a document →</Link>
                 <Link to="/security" className="text-link">Security &amp; Cryptography →</Link>
                 <Link to="/privacy" className="text-link">Privacy Policy →</Link>
               </div>
@@ -226,7 +226,7 @@ export function ContactPage() {
               </div>
               <p>
                 If you are asking about a specific verification result, include the Document ID and Version ID (never
-                attach confidential PDFs unless requested).
+                attach confidential documents unless requested).
               </p>
             </section>
           </aside>

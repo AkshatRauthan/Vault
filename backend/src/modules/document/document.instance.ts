@@ -1,6 +1,9 @@
 
 import { PreflightConfig } from '@vault/config';
 import { createPdfDocumentHandler } from '@core/pdf';
+import { createDocxDocumentHandler } from '@core/docx';
+import { createXlsxDocumentHandler } from '@core/xlsx';
+import { createPptxDocumentHandler } from '@core/pptx';
 
 import { KeyService } from '@vault/modules/keys';
 import { ProofRepository } from '@vault/modules/proof';
@@ -12,7 +15,12 @@ import { createDefaultHandlerRegistry, createDocumentService } from './document.
 
 /** Adding a format later: write its IDocumentHandler, register it here. Nothing else changes. */
 export const DocumentService = createDocumentService({
-    registry: createDefaultHandlerRegistry(createPdfDocumentHandler(PreflightConfig)),
+    registry: createDefaultHandlerRegistry(
+        createPdfDocumentHandler(PreflightConfig),
+        createDocxDocumentHandler(PreflightConfig),
+        createXlsxDocumentHandler(PreflightConfig),
+        createPptxDocumentHandler(PreflightConfig),
+    ),
     keyService: KeyService,
     signManifest: (keyId, keyVersion, data) => OpenBaoKeyProvider.signWithUserKey(keyId, keyVersion, data),
     proofRepository: ProofRepository,

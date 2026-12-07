@@ -176,7 +176,7 @@ export function UnifiedFooter({ expanded: _expanded = true }: { expanded?: boole
               <BrandLogo />
             </Link>
             <p className="footer-tagline">
-              Cryptographic document integrity and paragraph-level verification for PDFs. Your original file stays untouched.
+              Cryptographic document integrity and granular tamper verification for PDF, DOCX, XLSX, and PPTX. Your original file stays untouched.
             </p>
           </div>
           <div className="footer-col">
@@ -188,11 +188,11 @@ export function UnifiedFooter({ expanded: _expanded = true }: { expanded?: boole
           </div>
           <div className="footer-col">
             <div className="footer-col-title">Actions</div>
-            <Link to="/verify">Verify a PDF</Link>
+            <Link to="/verify">Verify a document</Link>
             {user ? (
               <>
                 <Link to="/app">Open workspace</Link>
-                <Link to="/app/documents/new">Sign a PDF</Link>
+                <Link to="/app/documents/new">Sign a document</Link>
                 <Link to="/app/settings/keys">Signing keys</Link>
               </>
             ) : (
@@ -212,7 +212,7 @@ export function UnifiedFooter({ expanded: _expanded = true }: { expanded?: boole
         </div>
         <div className="footer-bottom">
           <span>© {new Date().getFullYear()} Vault · Document integrity, made inspectable.</span>
-          <span>PDF-only · Public verification enabled</span>
+          <span>PDF, DOCX, XLSX &amp; PPTX · Public verification enabled</span>
         </div>
       </footer>
     </div>
@@ -278,11 +278,11 @@ export function PublicLayout({
               <>
                 <Link className="button button-secondary button-small desktop-only-action" to="/verify">
                   <ShieldCheck size={15} />
-                  Verify PDF
+                  Verify document
                 </Link>
                 <Link className="button button-primary button-small desktop-only-action" to="/app/documents/new">
                   <FilePlus2 size={15} />
-                  Sign PDF
+                  Sign document
                 </Link>
                 <ThemeToggle />
                 <div className="desktop-only-action">
@@ -295,7 +295,7 @@ export function PublicLayout({
                   Sign in
                 </Link>
                 <Link className="button button-primary button-small desktop-only-action" to="/verify">
-                  Verify PDF <ArrowUpRight size={15} />
+                  Verify document <ArrowUpRight size={15} />
                 </Link>
                 <ThemeToggle />
               </>
@@ -345,14 +345,14 @@ export function PublicLayout({
                   to="/verify"
                   onClick={() => setMobileMenuOpen(false)}
                 >
-                  <ShieldCheck size={15} /> Verify PDF
+                  <ShieldCheck size={15} /> Verify document
                 </Link>
                 <Link
                   className="button button-primary button-block"
                   to="/app/documents/new"
                   onClick={() => setMobileMenuOpen(false)}
                 >
-                  <FilePlus2 size={15} /> Sign PDF
+                  <FilePlus2 size={15} /> Sign document
                 </Link>
                 <button
                   type="button"
@@ -374,7 +374,7 @@ export function PublicLayout({
                 to="/verify"
                 onClick={() => setMobileMenuOpen(false)}
               >
-                Verify PDF <ArrowUpRight size={15} />
+                Verify document <ArrowUpRight size={15} />
               </Link>
               <Link
                 className="button button-secondary button-block"
@@ -540,11 +540,11 @@ export function AppShell() {
               <>
                 <Link to="/verify" className="button button-secondary button-small desktop-only-action">
                   <ShieldCheck size={15} />
-                  Verify PDF
+                  Verify document
                 </Link>
                 <Link to="/app/documents/new" className="button button-primary button-small desktop-only-action">
                   <FilePlus2 size={15} />
-                  Sign PDF
+                  Sign document
                 </Link>
               </>
             ) : null}
@@ -609,14 +609,14 @@ export function AppShell() {
           ))}
           <div className="mobile-drawer-actions">
             <Link className="button button-secondary button-block" to="/verify" onClick={() => setMobileOpen(false)}>
-              <ShieldCheck size={15} /> Verify PDF
+              <ShieldCheck size={15} /> Verify document
             </Link>
             <Link
               className="button button-primary button-block"
               to="/app/documents/new"
               onClick={() => setMobileOpen(false)}
             >
-              <FilePlus2 size={15} /> Sign PDF
+              <FilePlus2 size={15} /> Sign document
             </Link>
             <button type="button" className="mobile-drawer-link is-danger" onClick={logout}>
               <LogOut size={16} />

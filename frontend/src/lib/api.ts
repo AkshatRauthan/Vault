@@ -124,7 +124,40 @@ export interface ActiveSession {
   current: boolean;
 }
 
+export const DOCX_MEDIA_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export const XLSX_MEDIA_TYPE =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const PPTX_MEDIA_TYPE =
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+
+export const SUPPORTED_DOCUMENT_ACCEPT = [
+  'application/pdf',
+  '.pdf',
+  DOCX_MEDIA_TYPE,
+  '.docx',
+  XLSX_MEDIA_TYPE,
+  '.xlsx',
+  PPTX_MEDIA_TYPE,
+  '.pptx',
+].join(',');
+
+export function isSupportedDocumentFile(file: File): boolean {
+  const lower = file.name.toLowerCase();
+  return (
+    file.type === 'application/pdf' ||
+    lower.endsWith('.pdf') ||
+    file.type === DOCX_MEDIA_TYPE ||
+    lower.endsWith('.docx') ||
+    file.type === XLSX_MEDIA_TYPE ||
+    lower.endsWith('.xlsx') ||
+    file.type === PPTX_MEDIA_TYPE ||
+    lower.endsWith('.pptx')
+  );
+}
+
 export interface VerificationResult {
+  mediaType?: string;
   byteEvidence: {
     certificateValid: boolean;
     signerBinding: boolean;
@@ -300,7 +333,14 @@ async function readResponse(response: Response): Promise<any> {
   if (response.status === 204) return undefined;
   const contentType = response.headers.get('content-type') || '';
   if (contentType.includes('application/json')) return response.json().catch(() => null);
-  if (contentType.includes('application/pdf') || contentType.includes('application/octet-stream')) return response.blob();
+  if (
+    contentType.includes('application/pdf') ||
+    contentType.includes('application/octet-stream') ||
+    contentType.includes('application/vnd.openxmlformats-officedocument') ||
+    contentType.includes('application/zip')
+  ) {
+    return response.blob();
+  }
   return response.text().catch(() => '');
 }
 

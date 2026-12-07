@@ -1,0 +1,34 @@
+{
+    "name": "@vault/system-tests",
+    "version": "1.0.0",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "typecheck": "tsc --noEmit --pretty",
+        "test": "vitest run --project engine --project api --project telemetry",
+        "test:engine": "vitest run --project engine",
+        "test:api": "vitest run --project api",
+        "test:telemetry": "vitest run --project telemetry",
+        "test:e2e": "playwright test",
+        "test:e2e:docker": "PLAYWRIGHT_CDP_URL=http://127.0.0.1:9222 playwright test",
+        "test:all": "pnpm test && pnpm test:e2e",
+        "test:env:up": "mkdir -p .docker/mailpit .docker/chromium && docker compose -f docker-compose.test.yaml up -d --remove-orphans",
+        "test:env:stop": "docker compose -f docker-compose.test.yaml stop",
+        "test:env:start": "docker compose -f docker-compose.test.yaml start",
+        "test:env:delete": "docker compose -f docker-compose.test.yaml down",
+        "test:env:reset": "docker compose -f docker-compose.test.yaml down && rm -rf .docker/mailpit .docker/chromium",
+        "test:env:logs": "docker compose -f docker-compose.test.yaml logs -f"
+    },
+    "devDependencies": {
+        "@playwright/test": "^1.52.0",
+        "@types/node": "^24.0.0",
+        "fast-xml-parser": "^5.12.1",
+        "jszip": "^3.10.2",
+        "pdf-lib": "^1.17.1",
+        "pdfjs-dist": "^6.4.299",
+        "tsx": "^4.19.0",
+        "typescript": "^5.8.0",
+        "vitest": "^3.1.1",
+        "zod": "^3.24.2"
+    }
+}

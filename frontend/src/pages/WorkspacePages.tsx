@@ -26,13 +26,16 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { useWorkspace } from '../workspace/WorkspaceContext';
-import { api, type ActiveSession, type DocumentVersion, type KeyVersion, type OrgMember, type ProofBundle, type SignatureRequest, type VaultDocument, type VerificationEvent } from '../lib/api';
+import { api, DOCX_MEDIA_TYPE, isSupportedDocumentFile, PPTX_MEDIA_TYPE, SUPPORTED_DOCUMENT_ACCEPT, XLSX_MEDIA_TYPE, type ActiveSession, type DocumentVersion, type KeyVersion, type OrgMember, type ProofBundle, type SignatureRequest, type VaultDocument, type VerificationEvent } from '../lib/api';
 import { browserLabel, errorMessage, formatBytes, formatDate, shortId, titleCase } from '../lib/format';
 import { Avatar, Button, CopyButton, EmptyState, Field, LabelChipInput, Modal, Notice, PageHeading, Select, Spinner, Status } from '../components/UI';
 import { SettingsSubNav } from '../components/Layouts';
 import { AvatarStudioModal } from '../components/AvatarStudioModal';
 import { ThemeSegmentedControl } from '../components/ThemeToggle';
 import { PdfEvidenceViewer } from '../components/PdfEvidenceViewer';
+import { DocxEvidenceViewer } from '../components/DocxEvidenceViewer';
+import { XlsxEvidenceViewer } from '../components/XlsxEvidenceViewer';
+import { PptxEvidenceViewer } from '../components/PptxEvidenceViewer';
 import { useFreshAuth } from '../components/useFreshAuth';
 import { useToast } from '../components/ToastContext';
 
@@ -121,7 +124,7 @@ export function DashboardPage() {
             <p>
               {activeOrg
                 ? `Managing shared PDFs, co-signatures, and Ed25519 keys for ${activeOrg.name}.`
-                : 'Your signed PDFs, cryptographic proofs, and co-signing activity in one place.'}
+                : 'Your signed documents, cryptographic proofs, and co-signing activity in one place.'}
             </p>
           </div>
         </div>
@@ -250,7 +253,7 @@ export function DashboardPage() {
           ) : (
             <EmptyState
               title="Your vault is ready"
-              description="The first signed PDF becomes the start of your immutable document history."
+              description="The first signed document becomes the start of your immutable document history."
               icon={<FileText size={22} />}
               action={
                 <Link className="button button-primary" to="/app/documents/new">
@@ -710,9 +713,9 @@ export function UploadPage() {
       setBatchItems([]);
       return;
     }
-    const invalid = list.find((f) => f.type !== 'application/pdf' && !f.name.toLowerCase().endsWith('.pdf'));
+    const invalid = list.find((f) => !isSupportedDocumentFile(f));
     if (invalid) {
-      setError(`Vault accepts PDF files only (${invalid.name}).`);
+      setError(`Vault accepts PDF, DOCX, XLSX, or PPTX files only (${invalid.name}).`);
       return;
     }
     const oversized = list.find((f) => f.size > maxUploadBytes);
@@ -726,7 +729,7 @@ export function UploadPage() {
         list.map((f, idx) => ({
           id: `${idx}-${f.name}`,
           file: f,
-          name: f.name.replace(/\.pdf$/i, ''),
+          name: f.name.replace(/\.(pdf|docx|xlsx|pptx)$/i, ''),
           status: 'pending',
         })),
       );
@@ -736,7 +739,7 @@ export function UploadPage() {
     setBatchItems([]);
     setFile(next);
     if (mode === 'new' && !displayName.trim()) {
-      setDisplayName(next.name.replace(/\.pdf$/i, ''));
+      setDisplayName(next.name.replace(/\.(pdf|docx|xlsx|pptx)$/i, ''));
     }
   }
 
@@ -757,7 +760,7 @@ export function UploadPage() {
           try {
             const form = new FormData();
             form.append('file', item.file);
-            form.append('displayName', item.name.trim() || item.file.name.replace(/\.pdf$/i, ''));
+            form.append('displayName', item.name.trim() || item.file.name.replace(/\.(pdf|docx|xlsx|pptx)$/i, ''));
             if (activeOrgId) form.append('orgId', activeOrgId);
             if (labels.length > 0) form.append('labels', JSON.stringify(labels));
             if (selectedKeyId) form.append('keyId', selectedKeyId);
@@ -797,11 +800,11 @@ export function UploadPage() {
     }
 
     if (!file) {
-      setError('Choose a PDF to continue.');
+      setError('Choose a PDF, DOCX, XLSX, or PPTX file to continue.');
       return;
     }
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      setError('Vault accepts PDF files only.');
+    if (!isSupportedDocumentFile(file)) {
+      setError('Vault accepts PDF, DOCX, XLSX, or PPTX files only.');
       return;
     }
     if (mode === 'version' && !selectedDocId) {
@@ -849,13 +852,13 @@ export function UploadPage() {
   }
 
   const rejectionText: Record<string, string> = {
-    'unsupported-media-type': 'This file is not recognized as a supported PDF.',
-    encrypted: 'This PDF is encrypted or password-protected.',
+    'unsupported-media-type': 'This file is not recognized as a supported PDF, DOCX, XLSX, or PPTX.',
+    encrypted: 'This document is encrypted or password-protected.',
     'xfa-form': 'XFA forms are not supported.',
-    'javascript-or-launch-action': 'The PDF contains a prohibited JavaScript or launch action.',
-    'existing-signature': 'This PDF already contains a digital signature.',
-    'malformed-or-unrecoverable': 'Vault could not safely parse this PDF.',
-    'limits-exceeded': 'This PDF exceeded a configured processing limit.',
+    'javascript-or-launch-action': 'This file contains a prohibited script, macro, or launch action.',
+    'existing-signature': 'This document already contains a digital signature.',
+    'malformed-or-unrecoverable': 'Vault could not safely parse this document.',
+    'limits-exceeded': 'This document exceeded a configured processing limit.',
   };
 
   return (
@@ -867,8 +870,8 @@ export function UploadPage() {
           mode === 'version'
             ? 'A new version gets its own signature and proof. Earlier versions stay unchanged.'
             : activeOrg
-              ? `Choose a PDF to create a shared signed record in ${activeOrg.name}.`
-              : 'Choose a PDF to create a signed document record.'
+              ? `Choose a PDF, DOCX, XLSX, or PPTX to create a shared signed record in ${activeOrg.name}.`
+              : 'Choose a PDF, DOCX, XLSX, or PPTX to create a signed document record.'
         }
       />
       <div className="upload-layout">
@@ -940,25 +943,25 @@ export function UploadPage() {
               <UploadCloud size={25} />
               <strong>
                 {batchItems.length > 1
-                  ? `${batchItems.length} PDFs queued for batch signing`
+                  ? `${batchItems.length} documents queued for batch signing`
                   : file
                     ? file.name
                     : mode === 'new'
-                      ? 'Choose one or more PDFs to sign'
-                      : 'Choose a PDF to sign'}
+                      ? 'Choose one or more PDF, DOCX, XLSX, or PPTX files'
+                      : 'Choose a PDF, DOCX, XLSX, or PPTX to sign'}
               </strong>
               <span>
                 {batchItems.length > 1
-                  ? 'Review document names below and click Sign PDFs'
+                  ? 'Review document names below and click Sign documents'
                   : file
                     ? `${formatBytes(file.size)} · ready to upload`
-                    : `Drop PDFs here or browse · up to ${sizeLimitMb} MB each`}
+                    : `Drop PDF, DOCX, XLSX, or PPTX files here or browse · up to ${sizeLimitMb} MB each`}
               </span>
               <input
                 id="pdf-file"
                 type="file"
                 multiple={mode === 'new'}
-                accept="application/pdf,.pdf"
+                accept={SUPPORTED_DOCUMENT_ACCEPT}
                 onChange={(e) => chooseFiles(e.target.files)}
               />
             </label>
@@ -1036,7 +1039,7 @@ export function UploadPage() {
           <div className="upload-requirements">
             <div>
               <CheckCircle2 size={16} />
-              <span>PDF preflight before signing</span>
+              <span>Document preflight before signing</span>
             </div>
             <div>
               <CheckCircle2 size={16} />
@@ -1051,7 +1054,7 @@ export function UploadPage() {
           {error ? <Notice kind="error">{error}</Notice> : null}
           {rejection ? (
             <Notice kind="warning">
-              <strong>PDF was not accepted: {titleCase(rejection.reason)}</strong>
+              <strong>Document was not accepted: {titleCase(rejection.reason)}</strong>
               <br />
               {rejectionText[rejection.reason] || rejection.detail || 'This file did not pass preflight.'}
             </Notice>
@@ -1063,7 +1066,7 @@ export function UploadPage() {
             loading={busy}
             disabled={batchItems.length > 1 ? false : !file || (mode === 'new' ? !displayName.trim() : !selectedDocId)}
           >
-            {batchItems.length > 1 ? `Sign ${batchItems.length} PDFs` : 'Sign PDF'} <ArrowRight size={16} />
+            {batchItems.length > 1 ? `Sign ${batchItems.length} documents` : 'Sign document'} <ArrowRight size={16} />
           </Button>
           <p className="form-footnote">
             Signing requires a recent password confirmation. If your session is older than 15 minutes, Vault will ask
@@ -1078,7 +1081,7 @@ export function UploadPage() {
               <span>01</span>
               <div>
                 <strong>Safety &amp; format check</strong>
-                <p>Vault checks that your PDF is readable and free of passwords, scripts, or conflicting signatures.</p>
+                <p>Vault checks that your file is readable and free of passwords, macros, scripts, or conflicting signatures.</p>
               </div>
             </li>
             <li>
@@ -1265,7 +1268,7 @@ export function DocumentDetailPage() {
                     <span>·</span>
                     <span>{formatBytes(version.sizeBytes)}</span>
                     <span>·</span>
-                    <span>{version.storageAvailable ? 'Original PDF stored' : 'Original unavailable'}</span>
+                    <span>{version.storageAvailable ? 'Original file stored' : 'Original unavailable'}</span>
                   </div>
                 </div>
 
@@ -1302,7 +1305,7 @@ export function DocumentDetailPage() {
                       className="button button-quiet button-small"
                       to={`/verify/${documentId}/${version.versionId}`}
                     >
-                      Verify PDF <ArrowRight size={14} />
+                      Verify file <ArrowRight size={14} />
                     </Link>
                     <Link
                       className="button button-quiet button-small"
@@ -1346,7 +1349,7 @@ export function DocumentDetailPage() {
         >
           <p>
             Permanently delete <strong>{documentName || 'this document'}</strong> and all {versions.length}{' '}
-            {versions.length === 1 ? 'version' : 'versions'}? This removes all signed proofs and wipes the stored PDFs
+            {versions.length === 1 ? 'version' : 'versions'}? This removes all signed proofs and wipes the stored files
             from Vault storage.
           </p>
           {deleteError ? <Notice kind="error">{deleteError}</Notice> : null}
@@ -1369,7 +1372,7 @@ export function DocumentDetailPage() {
         >
           <p>
             Permanently delete <strong>Version {deleteVersionTarget.versionNumber}</strong>? This removes its signed
-            proof and wipes the stored PDF from Vault storage.
+            proof and wipes the stored file from Vault storage.
             {versions.length === 1 ? ' Because this is the only version, the document record will also be removed.' : ''}
           </p>
           {deleteError ? <Notice kind="error">{deleteError}</Notice> : null}
@@ -1492,10 +1495,18 @@ export function VersionDetailPage() {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = `${documentId}-v${version?.versionNumber || '1'}.pdf`;
+      const ext =
+        version?.mediaType === DOCX_MEDIA_TYPE
+          ? 'docx'
+          : version?.mediaType === XLSX_MEDIA_TYPE
+            ? 'xlsx'
+            : version?.mediaType === PPTX_MEDIA_TYPE
+              ? 'pptx'
+              : 'pdf';
+      anchor.download = `${documentId}-v${version?.versionNumber || '1'}.${ext}`;
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-      notify('Original PDF downloaded', 'success');
+      notify(`Original ${ext.toUpperCase()} downloaded`, 'success');
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -1621,7 +1632,7 @@ export function VersionDetailPage() {
             <div className="workspace-hero-badges">
               <span className="eyebrow">VERSION {version?.versionNumber ?? ''}</span>
               {version?.storageAvailable ? (
-                <Status state="ok">Original PDF stored</Status>
+                <Status state="ok">Original file stored</Status>
               ) : version ? (
                 <Status state="warning">Original unavailable</Status>
               ) : null}
@@ -1637,7 +1648,7 @@ export function VersionDetailPage() {
             </Button>
           ) : null}
           <Button onClick={download} loading={downloadBusy} disabled={!version?.storageAvailable}>
-            <ArrowDownToLine size={15} /> Download PDF
+            <ArrowDownToLine size={15} /> Download file
           </Button>
           {version ? (
             <Button
@@ -1656,7 +1667,7 @@ export function VersionDetailPage() {
       {justUploaded ? (
         <Notice kind="success">
           <strong>Document signed and proof stored.</strong> You can now download the proof JSON, copy the shareable
-          verification link, or test a candidate PDF against this record.
+          verification link, or test a candidate document against this record.
         </Notice>
       ) : null}
       {version ? (
@@ -1669,7 +1680,7 @@ export function VersionDetailPage() {
           ) : null}
           {!version.storageAvailable ? (
             <Notice kind="warning">
-              The cryptographic proof was saved, but original PDF storage is unavailable. File download and preview are
+              The cryptographic proof was saved, but original file storage is unavailable. File download and preview are
               disabled, while proof inspection and verification remain active.
             </Notice>
           ) : null}
@@ -1754,7 +1765,7 @@ export function VersionDetailPage() {
               <div>
                 <div className="eyebrow">VERIFICATION ACTIVITY</div>
                 <h2>Recent checks</h2>
-                <p>Recorded whenever anyone verifies this version via link, ID, or embedded PDF.</p>
+                <p>Recorded whenever anyone verifies this version via link, ID, or embedded proof.</p>
               </div>
               <span className="list-count">
                 {verificationEvents.length} {verificationEvents.length === 1 ? 'check' : 'checks'}
@@ -1769,7 +1780,7 @@ export function VersionDetailPage() {
                         <ShieldCheck size={17} />
                       </div>
                       <div className="document-row-main">
-                        <strong>{evt.mode === 'embedded' ? 'Embedded PDF check' : 'Verification link / ID check'}</strong>
+                        <strong>{evt.mode === 'embedded' ? 'Embedded proof check' : 'Verification link / ID check'}</strong>
                         <span>{formatDate(evt.checkedAt, true)}</span>
                       </div>
                     </div>
@@ -1791,7 +1802,16 @@ export function VersionDetailPage() {
           <section className="proof-section">
             <div className="section-title-row">
               <div>
-                <div className="eyebrow">ORIGINAL PDF</div>
+                <div className="eyebrow">
+                  ORIGINAL{' '}
+                  {version.mediaType === DOCX_MEDIA_TYPE
+                    ? 'DOCX'
+                    : version.mediaType === XLSX_MEDIA_TYPE
+                      ? 'XLSX'
+                      : version.mediaType === PPTX_MEDIA_TYPE
+                        ? 'PPTX'
+                        : 'PDF'}
+                </div>
                 <h2>Document preview</h2>
               </div>
               {!preview ? (
@@ -1801,16 +1821,39 @@ export function VersionDetailPage() {
                   loading={previewBusy}
                   disabled={!version.storageAvailable}
                 >
-                  Load PDF preview
+                  Load{' '}
+                  {version.mediaType === DOCX_MEDIA_TYPE
+                    ? 'DOCX'
+                    : version.mediaType === XLSX_MEDIA_TYPE
+                      ? 'XLSX'
+                      : version.mediaType === PPTX_MEDIA_TYPE
+                        ? 'PPTX'
+                        : 'PDF'}{' '}
+                  preview
                 </Button>
               ) : null}
             </div>
             {preview ? (
-              <PdfEvidenceViewer file={preview} title={`Version ${version.versionNumber} · Signed PDF`} />
+              version.mediaType === DOCX_MEDIA_TYPE ? (
+                <DocxEvidenceViewer file={preview} title={`Version ${version.versionNumber} · Signed DOCX`} />
+              ) : version.mediaType === XLSX_MEDIA_TYPE ? (
+                <XlsxEvidenceViewer file={preview} title={`Version ${version.versionNumber} · Signed XLSX`} />
+              ) : version.mediaType === PPTX_MEDIA_TYPE ? (
+                <PptxEvidenceViewer file={preview} title={`Version ${version.versionNumber} · Signed PPTX`} />
+              ) : (
+                <PdfEvidenceViewer file={preview} title={`Version ${version.versionNumber} · Signed PDF`} />
+              )
             ) : (
               <p>
-                The original file is stored separately from its proof. Load it here when you need to inspect the signed
-                PDF.
+                The original file is stored separately from its proof. Load it here when you need to inspect the signed{' '}
+                {version.mediaType === DOCX_MEDIA_TYPE
+                  ? 'DOCX'
+                  : version.mediaType === XLSX_MEDIA_TYPE
+                    ? 'XLSX'
+                    : version.mediaType === PPTX_MEDIA_TYPE
+                      ? 'PPTX'
+                      : 'PDF'}
+                .
               </p>
             )}
           </section>
@@ -1863,8 +1906,8 @@ export function VersionDetailPage() {
             <section className="proof-section">
               <h2>Verification</h2>
               <p>
-                Submit a candidate PDF to compare it with this signed version. Vault will return byte evidence and
-                paragraph changes when available.
+                Submit a candidate document to compare it with this signed version. Vault will return byte evidence and
+                segment changes when available.
               </p>
               <Link className="button button-secondary" to={`/verify/${documentId}/${versionId}`}>
                 Verify a candidate <ArrowRight size={16} />
@@ -1984,7 +2027,7 @@ export function VersionDetailPage() {
         >
           <p>
             Permanently delete <strong>Version {version.versionNumber}</strong>? This removes its signed proof and wipes
-            the stored PDF from Vault storage.
+            the stored file from Vault storage.
             {versions.length === 1 ? ' Because this is the only version, the document record will also be removed.' : ''}
           </p>
           {deleteError ? <Notice kind="error">{deleteError}</Notice> : null}
@@ -2288,7 +2331,7 @@ export function KeysPage() {
         ) : (
           <EmptyState
             title="No signing keys yet"
-            description="Create a named Ed25519 signing key now, or Vault will issue one automatically when you sign your first PDF."
+            description="Create a named Ed25519 signing key now, or Vault will issue one automatically when you sign your first document."
             icon={<KeyRound size={22} />}
             action={
               <Button onClick={openCreateModal}>
@@ -2740,7 +2783,7 @@ export function ProfilePage() {
           <div className="profile-section-meta">
             <div className="eyebrow">IDENTITY</div>
             <h2>Public profile</h2>
-            <p>How your name and handle appear on signed PDFs, proof records, and team co-signatures.</p>
+            <p>How your name and handle appear on signed documents, proof records, and team co-signatures.</p>
           </div>
           <div className="settings-panel">
             <form className="form-stack" onSubmit={submit}>

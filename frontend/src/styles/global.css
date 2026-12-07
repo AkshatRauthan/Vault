@@ -1969,3 +1969,340 @@ dialog.vault-dialog::backdrop {
   .document-row { flex-wrap: wrap; }
   .document-row-actions { width: 100%; justify-content: flex-end; }
 }
+
+/* ── DOCX Evidence Viewer ────────────────────────────────────────────────── */
+.docx-viewer {
+  position: relative;
+}
+
+.docx-canvas-wrap {
+  overflow: auto;
+  padding: 1rem;
+  background: var(--bg-2, #18181b);
+}
+
+.docx-stage {
+  width: fit-content;
+  margin-inline: auto;
+}
+
+.docx-stage .docx-wrapper {
+  background: transparent !important;
+  padding: 0 !important;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  align-items: center;
+}
+
+.docx-stage .docx-wrapper > section.docx {
+  box-shadow: var(--shadow-md);
+  border-radius: 2px;
+  margin: 0 !important;
+  background: #ffffff;
+  color: #111827;
+}
+
+.docx-diff-block {
+  cursor: pointer;
+  border-radius: 3px;
+  padding: 2px 4px;
+  margin-inline: -4px;
+  border-left: 3px solid transparent;
+  transition: background-color 0.15s ease, outline 0.15s ease;
+}
+
+.docx-diff-block.status-added {
+  background: rgba(22, 101, 68, 0.12);
+  border-left-color: #166544;
+}
+
+.docx-diff-block.status-modified {
+  background: rgba(180, 100, 18, 0.12);
+  border-left-color: #9e5c18;
+}
+
+.docx-diff-block.status-removed {
+  background: rgba(166, 51, 41, 0.12);
+  border-left-color: #a63329;
+  text-decoration: line-through;
+}
+
+.docx-diff-block.status-moved {
+  background: rgba(37, 92, 122, 0.12);
+  border-left-color: #255c7a;
+}
+
+.docx-diff-block.is-selected {
+  outline: 2px solid var(--accent, #2563eb);
+  outline-offset: 2px;
+}
+
+.docx-diff-popover {
+  position: sticky;
+  bottom: 0.75rem;
+  margin: 0.5rem 0.75rem 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-control, 8px);
+  border: 1px solid var(--line);
+  background: var(--surface, #141416);
+  box-shadow: var(--shadow-md);
+  z-index: 4;
+}
+
+.docx-diff-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.45rem;
+}
+
+.docx-diff-badge {
+  font-size: 0.74rem;
+  font-weight: 650;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.docx-diff-badge.status-added { background: rgba(22, 101, 68, 0.22); color: #6ee7b7; }
+.docx-diff-badge.status-modified { background: rgba(180, 100, 18, 0.22); color: #fcd34d; }
+.docx-diff-badge.status-removed { background: rgba(166, 51, 41, 0.22); color: #fca5a5; }
+.docx-diff-badge.status-moved { background: rgba(37, 92, 122, 0.22); color: #93c5fd; }
+
+.docx-diff-close {
+  background: transparent;
+  border: none;
+  color: var(--mut);
+  cursor: pointer;
+  padding: 0.2rem;
+  display: inline-flex;
+  align-items: center;
+}
+
+.docx-diff-words {
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--ink);
+  max-height: 8rem;
+  overflow-y: auto;
+}
+
+.docx-word.status-added {
+  background: rgba(22, 101, 68, 0.25);
+  border-radius: 2px;
+  padding: 0 2px;
+}
+
+.docx-word.status-removed {
+  background: rgba(166, 51, 41, 0.25);
+  text-decoration: line-through;
+  border-radius: 2px;
+  padding: 0 2px;
+}
+
+/* ── XLSX Evidence Viewer ────────────────────────────────────────────────── */
+.xlsx-sheet-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface, #141416);
+  overflow-x: auto;
+}
+
+.xlsx-sheet-tab {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--mut);
+  font-size: 0.78rem;
+  font-weight: 550;
+  padding: 0.25rem 0.65rem;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.xlsx-sheet-tab.is-active {
+  background: var(--ink);
+  color: var(--bg, #09090b);
+  border-color: var(--ink);
+}
+
+.xlsx-canvas-wrap {
+  overflow: auto;
+  padding: 0.75rem;
+  background: var(--bg-2, #18181b);
+}
+
+.xlsx-grid-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: fit-content;
+  min-width: 100%;
+}
+
+.xlsx-grid {
+  border-collapse: collapse;
+  background: #ffffff;
+  color: #111827;
+  font-variant-numeric: tabular-nums;
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: var(--shadow-md);
+}
+
+.xlsx-grid th,
+.xlsx-grid td {
+  border: 1px solid #e5e7eb;
+  padding: 0.32rem 0.55rem;
+  text-align: left;
+  white-space: nowrap;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xlsx-grid thead th {
+  background: #f3f4f6;
+  color: #4b5563;
+  font-weight: 600;
+  text-align: center;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.xlsx-grid .xlsx-row-num,
+.xlsx-grid .xlsx-corner {
+  background: #f3f4f6;
+  color: #6b7280;
+  font-weight: 600;
+  text-align: center;
+  min-width: 2.5rem;
+}
+
+.xlsx-empty-sheet {
+  text-align: center !important;
+  color: #6b7280;
+  padding: 2rem !important;
+}
+
+.xlsx-fx-badge {
+  display: inline-block;
+  margin-left: 0.35rem;
+  font-size: 0.68em;
+  font-weight: 700;
+  color: #2563eb;
+  opacity: 0.8;
+}
+
+.xlsx-diff-row {
+  cursor: pointer;
+}
+
+.xlsx-diff-row.status-added td { background: rgba(22, 101, 68, 0.14); }
+.xlsx-diff-row.status-modified td { background: rgba(180, 100, 18, 0.14); }
+.xlsx-diff-row.status-removed td { background: rgba(166, 51, 41, 0.14); text-decoration: line-through; }
+.xlsx-diff-row.status-moved td { background: rgba(37, 92, 122, 0.14); }
+.xlsx-diff-row.is-selected td { outline: 2px solid var(--accent, #2563eb); outline-offset: -1px; }
+
+.xlsx-media-strip {
+  background: var(--surface, #141416);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.75rem;
+}
+
+.xlsx-media-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--mut);
+  margin-bottom: 0.5rem;
+}
+
+.xlsx-media-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.xlsx-media-card {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.4rem;
+  background: #ffffff;
+  max-width: 240px;
+}
+
+.xlsx-media-card img {
+  display: block;
+  max-width: 100%;
+  max-height: 160px;
+  object-fit: contain;
+}
+
+.xlsx-media-card figcaption {
+  font-size: 0.72rem;
+  color: #4b5563;
+  margin-top: 0.25rem;
+  text-align: center;
+}
+
+/* ── PPTX Evidence Viewer ────────────────────────────────────────────────── */
+.pptx-canvas-wrap {
+  overflow: auto;
+  padding: 1rem;
+  background: var(--bg-2, #18181b);
+}
+
+.pptx-slide-stage {
+  position: relative;
+  margin-inline: auto;
+  border-radius: 4px;
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+  color: #111827;
+}
+
+.pptx-shape-img {
+  position: absolute;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.pptx-shape-text {
+  position: absolute;
+  padding: 0.35rem 0.5rem;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+
+.pptx-shape-text p {
+  margin: 0;
+}
+
+.pptx-shape-table {
+  position: absolute;
+  overflow: auto;
+}
+
+.pptx-shape-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.pptx-shape-table td {
+  border: 1px solid #d1d5db;
+  padding: 0.25rem 0.4rem;
+}

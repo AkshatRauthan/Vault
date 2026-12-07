@@ -3,6 +3,12 @@ import {
     MANIFEST_SCHEMA,
     MERKLE_SPEC,
     PDF_TEXT_PROFILE,
+    DOCX_PARAGRAPH_PROFILE,
+    DOCX_PARAGRAPH_SEGMENTATION,
+    XLSX_SHEET_PROFILE,
+    XLSX_ROW_SEGMENTATION,
+    PPTX_SLIDE_PROFILE,
+    PPTX_PARAGRAPH_SEGMENTATION,
     PDF_PARAGRAPH_PROFILE,
     PDF_PARAGRAPH_SEGMENTATION,
     PDF_PARAGRAPH_CANONICALIZATION,
@@ -56,15 +62,38 @@ export const manifestSigningBytes = (manifest: ISignedManifest): Buffer => canon
 
 /** The exact bytes the platform key signs for a key certificate. */
 export const certificateSigningBytes = (payload: object): Buffer => canonicalBytes(payload);
-/** vault-pdf-paragraph-v1: paragraph hashes and the exact segment algorithms are part of the signature. */
-export const buildPdfParagraphManifest = (input: IPdfParagraphManifestInput): IPdfParagraphManifest => {
+/** vault-pdf-paragraph-v1 / vault-docx-paragraph-v1: paragraph hashes and segment algorithms are part of the signature. */
+export const buildPdfParagraphManifest = (
+    input: IPdfParagraphManifestInput & {
+        profile?:
+            | typeof PDF_PARAGRAPH_PROFILE
+            | typeof DOCX_PARAGRAPH_PROFILE
+            | typeof XLSX_SHEET_PROFILE
+            | typeof PPTX_SLIDE_PROFILE;
+        segmentation?:
+            | typeof PDF_PARAGRAPH_SEGMENTATION
+            | typeof DOCX_PARAGRAPH_SEGMENTATION
+            | typeof XLSX_ROW_SEGMENTATION
+            | typeof PPTX_PARAGRAPH_SEGMENTATION;
+    },
+): IPdfParagraphManifest => {
     const { profile: _profile, ...shared } = buildManifest(input);
+    const activeProfile = input.profile ?? PDF_PARAGRAPH_PROFILE;
+    const activeSegmentation =
+        input.segmentation ??
+        (activeProfile === DOCX_PARAGRAPH_PROFILE
+            ? DOCX_PARAGRAPH_SEGMENTATION
+            : activeProfile === XLSX_SHEET_PROFILE
+              ? XLSX_ROW_SEGMENTATION
+              : activeProfile === PPTX_SLIDE_PROFILE
+                ? PPTX_PARAGRAPH_SEGMENTATION
+                : PDF_PARAGRAPH_SEGMENTATION);
     return {
         ...shared,
-        profile: PDF_PARAGRAPH_PROFILE,
+        profile: activeProfile,
         textEvidence: {
-            spec: PDF_PARAGRAPH_PROFILE,
-            segmentation: PDF_PARAGRAPH_SEGMENTATION,
+            spec: activeProfile,
+            segmentation: activeSegmentation,
             canonicalization: PDF_PARAGRAPH_CANONICALIZATION,
             pageCount: input.textEvidence.pageCount,
             segmentCount: input.textEvidence.segmentCount,

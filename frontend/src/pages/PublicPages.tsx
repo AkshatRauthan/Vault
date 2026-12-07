@@ -23,7 +23,7 @@ import {
   UploadCloud,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
-import { api, MAX_UPLOAD_BYTES, type ProofBundle } from '../lib/api';
+import { api, isSupportedDocumentFile, MAX_UPLOAD_BYTES, SUPPORTED_DOCUMENT_ACCEPT, type ProofBundle } from '../lib/api';
 import { errorMessage, formatBytes, formatDate, shortId, titleCase } from '../lib/format';
 import { Avatar, Button, CopyButton, Field, Notice, PageHeading, Spinner, Status } from '../components/UI';
 import { PublicLayout } from '../components/Layouts';
@@ -47,8 +47,8 @@ export function LandingPage() {
   function handleHeroFile(next: File | null) {
     setHeroDropError('');
     if (!next) return;
-    if (next.type !== 'application/pdf' && !next.name.toLowerCase().endsWith('.pdf')) {
-      setHeroDropError('Please drop a PDF file.');
+    if (!isSupportedDocumentFile(next)) {
+      setHeroDropError('Please drop a PDF, DOCX, XLSX, or PPTX file.');
       return;
     }
     if (next.size > MAX_UPLOAD_BYTES) {
@@ -72,7 +72,7 @@ export function LandingPage() {
               should <em>prove itself.</em>
             </h1>
             <p className="hero-lede">
-              Sign PDFs with cryptographic evidence, co-sign across organisations, and verify every paragraph without
+              Sign PDFs, Word docs, spreadsheets, and slides with cryptographic evidence, co-sign across organisations, and verify every change without
               altering the original bytes.
             </p>
             <div className="hero-actions">
@@ -121,7 +121,7 @@ export function LandingPage() {
                 <input
                   ref={heroInputRef}
                   type="file"
-                  accept=".pdf,application/pdf"
+                  accept={SUPPORTED_DOCUMENT_ACCEPT}
                   className="sr-only"
                   onChange={(e) => {
                     handleHeroFile(e.target.files?.[0] ?? null);
@@ -131,11 +131,11 @@ export function LandingPage() {
                 <div className="hero-drop-icon">
                   <UploadCloud size={24} />
                 </div>
-                <strong className="hero-drop-title">Drop a signed PDF to verify</strong>
+                <strong className="hero-drop-title">Drop a signed PDF, DOCX, XLSX, or PPTX</strong>
                 <span className="hero-drop-sub">
                   Detects tampering, verifies signer identity, and highlights any changed text in seconds.
                 </span>
-                <span className="button button-primary button-small hero-drop-btn">Choose PDF file</span>
+                <span className="button button-primary button-small hero-drop-btn">Choose document</span>
               </label>
               <div className="hero-verify-or" aria-hidden="true">
                 <span />
@@ -170,7 +170,7 @@ export function LandingPage() {
                 <h3>See exactly what was checked—and where anything changed.</h3>
                 <p className="preview-card-sub">
                   Instead of a vague pass/fail badge, every verification walks through five clear stages and highlights
-                  modified paragraphs right on the PDF.
+                  modified sections right on the document.
                 </p>
               </div>
               <Link to="/verify" className="button button-secondary button-small">
@@ -184,7 +184,7 @@ export function LandingPage() {
                   <CheckCircle2 size={15} className="preview-stage-icon" />
                 </div>
                 <strong>File Check</strong>
-                <span>Validates PDF &amp; proof record</span>
+                <span>Validates file &amp; proof record</span>
               </div>
               <div className="preview-stage is-ok">
                 <div className="preview-stage-top">
@@ -237,7 +237,7 @@ export function LandingPage() {
               <div>
                 <h3>Sign the bytes</h3>
                 <p>
-                  Every accepted PDF receives a SHA-256 fingerprint and an Ed25519 signature over its canonical proof
+                  Every accepted document receives a SHA-256 fingerprint and an Ed25519 signature over its canonical proof
                   manifest.
                 </p>
               </div>
@@ -259,7 +259,7 @@ export function LandingPage() {
               <div>
                 <h3>Verify independently</h3>
                 <p>
-                  Anyone holding a proof can inspect its manifest and submit a candidate PDF for a new integrity check.
+                  Anyone holding a proof can inspect its manifest and submit a candidate document for a new integrity check.
                 </p>
               </div>
               <FileCheck2 size={21} />
@@ -279,8 +279,8 @@ export function LandingPage() {
                 <span className="how-step-num">01</span>
                 <div className="how-step-icon"><FileText size={19} /></div>
               </div>
-              <h3>Upload your PDF</h3>
-              <p>Drop any PDF into your personal or team workspace. Your original file stays completely untouched.</p>
+              <h3>Upload your document</h3>
+              <p>Drop any PDF, Word (.docx), Excel (.xlsx), or PowerPoint (.pptx) file into your personal or team workspace. Your original file stays completely untouched.</p>
             </div>
             <div className="how-step">
               <div className="how-step-top">
@@ -305,18 +305,18 @@ export function LandingPage() {
           <div className="how-heading">
             <div className="eyebrow">WHAT VAULT CATCHES</div>
             <h2>Built for real document audits.</h2>
-            <p>Go beyond a simple pass/fail hash—inspect where and how a PDF changed.</p>
+            <p>Go beyond a simple pass/fail hash—inspect where and how a document changed.</p>
           </div>
           <div className="capabilities-grid">
             <article className="capability-card">
               <div className="capability-icon"><FileCheck2 size={20} /></div>
               <h3>Self-verifying embedded proofs</h3>
-              <p>Download PDFs carrying embedded cryptographic manifests while keeping the original PDF bytes completely intact.</p>
+              <p>Download PDF, DOCX, XLSX, and PPTX files carrying embedded cryptographic manifests while keeping the original file bytes completely intact.</p>
             </article>
             <article className="capability-card">
               <div className="capability-icon"><Layers size={20} /></div>
               <h3>Pinpoint paragraph &amp; word diffs</h3>
-              <p>Detects added, modified, removed, and moved paragraphs across multi-page PDFs with synced side-by-side X/Y highlights.</p>
+              <p>Detects added, modified, removed, and moved paragraphs, spreadsheet rows, and slide text with synced side-by-side visual highlights.</p>
             </article>
             <article className="capability-card">
               <div className="capability-icon"><Building2 size={20} /></div>
@@ -326,7 +326,7 @@ export function LandingPage() {
             <article className="capability-card">
               <div className="capability-icon"><Lock size={20} /></div>
               <h3>Privacy-first public checks</h3>
-              <p>Anyone can verify a PDF without an account. Original paragraph text stays encrypted and private to authorized owners.</p>
+              <p>Anyone can verify a document without an account. Original content stays encrypted and private to authorized owners.</p>
             </article>
           </div>
         </section>
@@ -339,24 +339,24 @@ export function LandingPage() {
           <div className="faq-list">
             <details className="faq-item" open>
               <summary>
-                <span>Does Vault modify my original PDF?</span>
+                <span>Does Vault modify my original file?</span>
                 <ChevronDown size={17} />
               </summary>
-              <p>No. Your PDF bytes stay completely untouched so its SHA-256 fingerprint remains exact. Cryptographic proofs and paragraph indexes are stored separately by Vault.</p>
+              <p>No. Your PDF, DOCX, XLSX, or PPTX bytes stay completely untouched so its SHA-256 fingerprint remains exact. Cryptographic proofs and segment indexes are stored separately by Vault.</p>
             </details>
             <details className="faq-item">
               <summary>
-                <span>Can someone verify a PDF without a Vault account?</span>
+                <span>Can someone verify a document without a Vault account?</span>
                 <ChevronDown size={17} />
               </summary>
-              <p>Yes. Anyone holding the Document ID and Version ID (or a verification link) can upload a PDF on the Verify page. Public checks confirm signature validity and highlight changed regions while keeping original text private to the owner.</p>
+              <p>Yes. Anyone holding the Document ID and Version ID (or a verification link) can upload a PDF, DOCX, XLSX, or PPTX on the Verify page. Public checks confirm signature validity and highlight changed regions while keeping original text private to the owner.</p>
             </details>
             <details className="faq-item">
               <summary>
-                <span>What if a PDF contains images, charts, or scanned pages?</span>
+                <span>What if a file contains images, charts, or scanned pages?</span>
                 <ChevronDown size={17} />
               </summary>
-              <p>Every PDF is protected at the byte level—swapping an image or altering a chart immediately flags the file as modified. Selectable text receives paragraph-level highlights.</p>
+              <p>Every PDF, Word doc, spreadsheet, and slide deck is protected at the byte level—swapping an image or altering a chart immediately flags the file as modified. Extracted text, rows, and slides receive visual highlights.</p>
             </details>
             <details className="faq-item">
               <summary>
@@ -590,7 +590,7 @@ export function RegisterPage() {
             <em>proof trail.</em>
           </h1>
           <p>
-            Create a Vault account to sign PDFs, preserve versions and verify changes with cryptographic evidence.
+            Create a Vault account to sign documents, preserve versions and verify changes with cryptographic evidence.
           </p>
           <div className="auth-aside-note">
             <CheckCircle2 size={18} />
@@ -723,9 +723,9 @@ export function VerifyLookupPage() {
       setFile(null);
       return;
     }
-    if (next.type !== 'application/pdf' && !next.name.toLowerCase().endsWith('.pdf')) {
+    if (!isSupportedDocumentFile(next)) {
       setFile(null);
-      setError('Choose a PDF file.');
+      setError('Choose a PDF, DOCX, XLSX, or PPTX file.');
       return;
     }
     if (next.size > MAX_UPLOAD_BYTES) {
@@ -752,7 +752,7 @@ export function VerifyLookupPage() {
     event.preventDefault();
     setError('');
     if (!file) {
-      setError('Choose a Vault-signed PDF to verify.');
+      setError('Choose a Vault-signed PDF, DOCX, XLSX, or PPTX to verify.');
       return;
     }
     await runEmbeddedVerify(file);
@@ -773,7 +773,7 @@ export function VerifyLookupPage() {
       <main className="narrow-public-page page-width">
         <PageHeading
           eyebrow="VERIFY A PDF"
-          title="Check a signed PDF"
+          title="Check a signed document"
           description={
             mode === 'embedded'
               ? 'Drop a PDF downloaded from Vault to verify its embedded proof and encrypted paragraph index directly—no IDs required.'
@@ -806,7 +806,7 @@ export function VerifyLookupPage() {
           {mode === 'embedded' ? (
             <form className="form-stack" onSubmit={submitEmbedded}>
               <div className="field">
-                <label htmlFor="embedded-candidate-pdf">Vault-signed PDF</label>
+                <label htmlFor="embedded-candidate-pdf">Vault-signed document</label>
                 <label
                   htmlFor="embedded-candidate-pdf"
                   className={`drop-zone ${file ? 'has-file' : ''} ${dragging ? 'is-dragging' : ''}`}
@@ -822,23 +822,23 @@ export function VerifyLookupPage() {
                   }}
                 >
                   <UploadCloud size={26} />
-                  <strong>{file ? file.name : 'Drop your signed PDF here or click to browse'}</strong>
+                  <strong>{file ? file.name : 'Drop your signed PDF, DOCX, XLSX, or PPTX here'}</strong>
                   <span>
                     {file
                       ? `${formatBytes(file.size)} · ready to check`
-                      : 'Reads the embedded manifest and encrypted paragraph index directly from the PDF.'}
+                      : 'Reads the embedded manifest and encrypted segment index directly from the document.'}
                   </span>
                   <input
                     id="embedded-candidate-pdf"
                     type="file"
-                    accept="application/pdf,.pdf"
+                    accept={SUPPORTED_DOCUMENT_ACCEPT}
                     onChange={(e) => chooseFile(e.target.files?.[0] || null)}
                   />
                 </label>
               </div>
               {error ? <Notice kind="error">{error}</Notice> : null}
               <Button type="submit" block loading={busy} disabled={!file}>
-                Check PDF now <ArrowRight size={16} />
+                Check document now <ArrowRight size={16} />
               </Button>
             </form>
           ) : (
@@ -1129,12 +1129,12 @@ export function ProofPage() {
             </div>
             <div className="proof-actions">
               <Notice kind="info">
-                Loading a proof record does not itself validate its signature. Submit a candidate PDF to run the
+                Loading a proof record does not itself validate its signature. Submit a candidate document to run the
                 cryptographic and integrity checks.
               </Notice>
               <div className="proof-action-buttons">
                 <Link className="button button-primary" to={`/verify/${documentId}/${versionId}`}>
-                  Verify candidate PDF <ArrowRight size={16} />
+                  Verify candidate document <ArrowRight size={16} />
                 </Link>
                 <Button variant="secondary" onClick={downloadProofJson}>
                   <ArrowDownToLine size={16} /> Download proof JSON
