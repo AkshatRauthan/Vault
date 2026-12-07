@@ -25,7 +25,27 @@ Deploy Vault onto native **k3s** using minimal multi-stage Alpine images, an ext
 
 ---
 
-## 2. Prerequisites
+## 2. One-Stop Setup & Lifecycle Scripts
+
+For a complete automated setup from scratch (builds/imports images, creates `backend/.env.k8s` without modifying `backend/.env`, deploys all manifests, initializes/unseals OpenBao, bootstraps Transit keys/policies, saves all 4 OpenBao credentials into `backend/.env.k8s`, refreshes `vault-secrets`, and rolls `vault-backend`):
+
+```bash
+./k8s/scripts/setup-all.sh
+# Or if images are already built & imported:
+./k8s/scripts/setup-all.sh --skip-build
+```
+
+To pause or resume the cluster cleanly while preserving all PVCs, secrets, and Grafana data (with automatic OpenBao unsealing from `backend/.env.k8s`):
+
+```bash
+./k8s/scripts/cluster.sh stop     # scales workloads to 0
+./k8s/scripts/cluster.sh start    # starts Redis/OpenBao, unseals, starts app & monitoring
+./k8s/scripts/cluster.sh status   # shows pods, OpenBao seal state, and /api/health
+```
+
+---
+
+## 3. Manual Step-by-Step Prerequisites
 
 1. Native `k3s` running with `kubectl` and `traefik` ingress (bundled with k3s by default).
    - If `kubectl` asks for `localhost:8080`, export your k3s kubeconfig once:

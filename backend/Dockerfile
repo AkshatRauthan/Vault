@@ -12,9 +12,15 @@ COPY tsconfig.json tsconfig.build.json ./
 COPY core ./core
 COPY src ./src
 
-RUN pnpm build && pnpm prune --prod
+RUN pnpm build
 
-# Minimal runtime image (~190 MB total with Node 24 + qpdf)
+FROM node:24-alpine AS prod-deps
+WORKDIR /app
+RUN corepack enable && corepack prepare pnpm@11.9.0 --activate
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --prod --frozen-lockfile --config.node-linker=hoisted
+
+# Minimal runtime image (Node 24 + qpdf + prod node_modules)
 FROM node:24-alpine AS runtime
 WORKDIR /app
 
@@ -26,8 +32,8 @@ ENV NODE_ENV=production \
     PORT=3300 \
     HOST=0.0.0.0
 
-COPY --from=builder --chown=node:node /app/package.json ./
-COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=prod-deps --chown=node:node /app/package.json ./
+COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/dist ./dist
 
 USER node

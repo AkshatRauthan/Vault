@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@supabase/supabase-js':
+        specifier: ^2.118.0
+        version: 2.118.0(@opentelemetry/api@1.10.0)
       '@types/cors':
         specifier: ^2.8.19
         version: 2.8.19
@@ -78,9 +81,6 @@ importers:
         specifier: 3.22.4
         version: 3.22.4
     devDependencies:
-      '@supabase/supabase-js':
-        specifier: ^2.118.0
-        version: 2.118.0(@opentelemetry/api@1.10.0)
       '@types/cookie-parser':
         specifier: ^1.4.8
         version: 1.4.10(@types/express@4.17.21)

@@ -2,6 +2,9 @@ import { CookieOptions } from 'express';
 import ServerConfig from "./server.config";
 
 const isProd = (ServerConfig.NODE_ENV === 'production');
+const useSecureCookies = process.env.COOKIE_SECURE !== undefined
+    ? process.env.COOKIE_SECURE === 'true'
+    : isProd;
 
 export const CookieConfig = {
     
@@ -9,7 +12,7 @@ export const CookieConfig = {
         path: '/',
         signed: true,
         httpOnly: true,
-        secure: isProd,
+        secure: useSecureCookies,
         sameSite: 'strict',
         maxAge: ServerConfig.SHORT_SESSION_EXPIRY * 1000,
     } as CookieOptions,
@@ -18,10 +21,10 @@ export const CookieConfig = {
         path: '/',
         signed: true,
         httpOnly: true,
-        secure: isProd,
+        secure: useSecureCookies,
         sameSite: 'strict',
         maxAge: ServerConfig.LONG_SESSION_EXPIRY * 1000,
     } as CookieOptions,
     
-    sessionCookieName: isProd ? '__Host-sid' : 'sid',
+    sessionCookieName: useSecureCookies ? '__Host-sid' : 'sid',
 };

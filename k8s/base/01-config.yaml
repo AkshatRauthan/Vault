@@ -7,6 +7,8 @@ data:
   PORT: "3300"
   HOST: "0.0.0.0"
   NODE_ENV: "production"
+  # Set to "true" once Traefik serves HTTPS with a trusted certificate
+  COOKIE_SECURE: "false"
   SERVICE_NAME: "backend@vault"
   CORS_ORIGINS: "http://vault.local,https://vault.local,http://127.0.0.1:5173"
   LONG_SESSION_EXPIRY: "2419200"
@@ -24,7 +26,7 @@ data:
   OPENBAO_ENCRYPTION_KEY_NAME: "text-records"
   OPENBAO_TIMEOUT_MS: "5000"
   OPENBAO_APP_POLICY: "vault-app"
-  SUPABASE_BUCKET: "vault"
+  SUPABASE_BUCKET: "vault-documents"
   STORAGE_SIGNED_URL_TTL_SECONDS: "300"
   PREFLIGHT_MAX_FILE_SIZE_BYTES: "50000000"
   PREFLIGHT_MAX_PAGES: "1000"

@@ -2,5 +2,6 @@
 **/.vscode/
 **/dist
 **/.env
+**/.env.k8s
 **/node_modules
 **/.docker/
