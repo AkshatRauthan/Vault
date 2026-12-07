@@ -7,8 +7,10 @@ import type { ISessionContext } from '@vault/modules/session';
 
 import { OrganisationService } from './organisation.service';
 import type {
+    CreateDirectInviteBody,
     CreateInviteBody,
     CreateOrgBody,
+    InvitationIdParams,
     JoinOrgBody,
     OrgInviteParams,
     OrgMemberParams,
@@ -132,5 +134,32 @@ export const OrganisationController: Record<string, RequestHandler> = {
         const { orgId } = req.params as unknown as OrgParams;
         const events = await OrganisationService.listAuditEvents(orgId, currentSession(req).data.userId);
         res.status(StatusCodes.OK).json({ events });
+    }),
+
+    createDirectInvite: handle(async (req, res) => {
+        const { orgId } = req.params as unknown as OrgParams;
+        const invite = await OrganisationService.createDirectInvite(
+            orgId,
+            currentSession(req).data.userId,
+            req.body as CreateDirectInviteBody,
+        );
+        res.status(StatusCodes.CREATED).json({ invite });
+    }),
+
+    listIncomingInvitations: handle(async (req, res) => {
+        const invitations = await OrganisationService.listIncomingInvitations(currentSession(req).data.userId);
+        res.status(StatusCodes.OK).json({ invitations });
+    }),
+
+    acceptInvitation: handle(async (req, res) => {
+        const { inviteId } = req.params as unknown as InvitationIdParams;
+        const organisation = await OrganisationService.acceptInvitation(inviteId, currentSession(req).data.userId);
+        res.status(StatusCodes.OK).json({ organisation });
+    }),
+
+    declineInvitation: handle(async (req, res) => {
+        const { inviteId } = req.params as unknown as InvitationIdParams;
+        await OrganisationService.declineInvitation(inviteId, currentSession(req).data.userId);
+        res.status(StatusCodes.NO_CONTENT).end();
     }),
 };

@@ -36,9 +36,24 @@ export interface OrgInvite {
   orgId: string;
   code: string;
   role: Exclude<OrgRole, 'owner'>;
+  targetUserId?: string;
+  status?: 'pending' | 'accepted' | 'declined';
   expiresAt: string;
   maxUses?: number;
   usesCount: number;
+  createdAt: string;
+}
+
+export interface IncomingOrgInvitation {
+  inviteId: string;
+  orgId: string;
+  orgName: string;
+  orgSlug: string;
+  orgLogoUrl?: string;
+  role: Exclude<OrgRole, 'owner'>;
+  invitedByName: string;
+  invitedByTag: string;
+  expiresAt: string;
   createdAt: string;
 }
 
@@ -394,6 +409,19 @@ export const api = {
       request<{ invites: OrgInvite[] }>(`/organisations/${encodeURIComponent(orgId)}/invites`),
     createInvite: (orgId: string, input: { role: Exclude<OrgRole, 'owner'>; expiresInHours?: number; maxUses?: number }) =>
       request<{ invite: OrgInvite }>(`/organisations/${encodeURIComponent(orgId)}/invites`, { method: 'POST', body: input }),
+    createDirectInvite: (orgId: string, input: { identifier: string; role: Exclude<OrgRole, 'owner'> }) =>
+      request<{ invite: OrgInvite }>(`/organisations/${encodeURIComponent(orgId)}/invites/direct`, {
+        method: 'POST',
+        body: input,
+      }),
+    listIncomingInvitations: () =>
+      request<{ invitations: IncomingOrgInvitation[] }>('/organisations/invitations'),
+    acceptInvitation: (inviteId: string) =>
+      request<{ organisation: Organisation }>(`/organisations/invitations/${encodeURIComponent(inviteId)}/accept`, {
+        method: 'POST',
+      }),
+    declineInvitation: (inviteId: string) =>
+      request<void>(`/organisations/invitations/${encodeURIComponent(inviteId)}/decline`, { method: 'POST' }),
     revokeInvite: (orgId: string, inviteId: string) =>
       request<void>(`/organisations/${encodeURIComponent(orgId)}/invites/${encodeURIComponent(inviteId)}`, { method: 'DELETE' }),
     joinByCode: (code: string) =>

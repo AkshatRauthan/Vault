@@ -1273,16 +1273,6 @@ export function VersionDetailPage() {
                 <code style={{ flex: 1, minWidth: 0, wordBreak: 'break-all' }}>{version.sha256}</code>
                 <CopyButton value={version.sha256} label="Copy SHA-256" toastMessage="SHA-256 hash copied" />
               </div>
-              <span>DOCUMENT ID</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <code style={{ flex: 1, minWidth: 0, wordBreak: 'break-all' }}>{documentId}</code>
-                <CopyButton value={documentId} label="Copy document ID" toastMessage="Document ID copied" />
-              </div>
-              <span>VERSION ID</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <code style={{ flex: 1, minWidth: 0, wordBreak: 'break-all' }}>{versionId}</code>
-                <CopyButton value={versionId} label="Copy version ID" toastMessage="Version ID copied" />
-              </div>
               <span>VERIFICATION LINK</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <code style={{ flex: 1, minWidth: 0, wordBreak: 'break-all' }}>
@@ -1293,11 +1283,6 @@ export function VersionDetailPage() {
                   label="Copy verification link"
                   toastMessage="Verification link copied"
                 />
-              </div>
-              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.35rem' }}>
-                <Button variant="secondary" size="small" onClick={() => void copyVerifyLink()}>
-                  <Link2 size={14} /> Copy shareable verify link
-                </Button>
               </div>
             </div>
             <div className="version-overview-side">
@@ -1318,6 +1303,20 @@ export function VersionDetailPage() {
                 <Status state={version.storageAvailable ? 'ok' : 'warning'}>
                   {version.storageAvailable ? 'Available' : 'Unavailable'}
                 </Status>
+              </div>
+              <div>
+                <span>Document ID</span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                  <code>{shortId(documentId, 10)}</code>
+                  <CopyButton value={documentId} label="Copy document ID" toastMessage="Document ID copied" />
+                </div>
+              </div>
+              <div>
+                <span>Version ID</span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                  <code>{shortId(versionId, 10)}</code>
+                  <CopyButton value={versionId} label="Copy version ID" toastMessage="Version ID copied" />
+                </div>
               </div>
             </div>
           </section>
@@ -1936,9 +1935,20 @@ export function ProfilePage() {
   const [otpSendBusy, setOtpSendBusy] = useState(false);
   const [otpVerifyBusy, setOtpVerifyBusy] = useState(false);
   const [otpError, setOtpError] = useState('');
+  const [resendSecondsLeft, setResendSecondsLeft] = useState(0);
+  const [expiresSecondsLeft, setExpiresSecondsLeft] = useState(0);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState('');
   const { notify } = useToast();
+
+  useEffect(() => {
+    if (resendSecondsLeft <= 0 && expiresSecondsLeft <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+      setExpiresSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendSecondsLeft > 0, expiresSecondsLeft > 0]);
 
   async function handleAvatarChange(file: File | null) {
     if (!file) return;
@@ -1973,11 +1983,18 @@ export function ProfilePage() {
     setOtpSendBusy(true);
     setOtpError('');
     try {
-      await api.auth.sendVerificationOtp();
+      const res = await api.auth.sendVerificationOtp();
       setOtpSent(true);
+      setResendSecondsLeft(60);
+      setExpiresSecondsLeft(res.expiresInSeconds || 600);
       notify('Verification code sent to your email', 'success');
     } catch (cause) {
-      setOtpError(errorMessage(cause, 'Could not send verification code.'));
+      const msg = errorMessage(cause, 'Could not send verification code.');
+      const waitMatch = msg.match(/wait\s+(\d+)s/i);
+      if (waitMatch) {
+        setResendSecondsLeft(Number(waitMatch[1]));
+      }
+      setOtpError(msg);
     } finally {
       setOtpSendBusy(false);
     }
@@ -1992,6 +2009,8 @@ export function ProfilePage() {
       updateUser(res.user);
       setOtp('');
       setOtpSent(false);
+      setResendSecondsLeft(0);
+      setExpiresSecondsLeft(0);
       notify('Email verified', 'success');
     } catch (cause) {
       setOtpError(errorMessage(cause, 'Could not verify code.'));
@@ -2111,14 +2130,36 @@ export function ProfilePage() {
                 />
                 {otpError ? <Notice kind="error">{otpError}</Notice> : null}
                 {otpSent ? (
-                  <Notice kind="success">A 6-digit verification code has been sent to your email (valid for 10 minutes).</Notice>
+                  <Notice kind={expiresSecondsLeft > 0 ? 'success' : 'warning'}>
+                    {expiresSecondsLeft > 0 ? (
+                      <>
+                        A 6-digit verification code has been sent to your email. Expires in{' '}
+                        <strong>
+                          {String(Math.floor(expiresSecondsLeft / 60)).padStart(2, '0')}:
+                          {String(expiresSecondsLeft % 60).padStart(2, '0')}
+                        </strong>
+                        .
+                      </>
+                    ) : (
+                      'Your verification code has expired. Request a new code below.'
+                    )}
+                  </Notice>
                 ) : null}
                 <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                   <Button type="submit" loading={otpVerifyBusy} disabled={otp.trim().length !== 6}>
                     Verify email
                   </Button>
-                  <Button variant="secondary" onClick={() => void sendOtp()} loading={otpSendBusy}>
-                    {otpSent ? 'Resend code' : 'Send code'}
+                  <Button
+                    variant="secondary"
+                    onClick={() => void sendOtp()}
+                    loading={otpSendBusy}
+                    disabled={resendSecondsLeft > 0}
+                  >
+                    {resendSecondsLeft > 0
+                      ? `Resend code (${resendSecondsLeft}s)`
+                      : otpSent
+                        ? 'Resend code'
+                        : 'Send code'}
                   </Button>
                 </div>
               </form>

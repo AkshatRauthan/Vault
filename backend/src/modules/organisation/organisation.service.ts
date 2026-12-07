@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { StatusCodes } from 'http-status-codes';
 
 import { CustomError, Logger } from '@shared';
+import { MailService } from '@vault/infra/mail';
 import { deleteDocument, detectImageContentType, downloadAsset, uploadAsset } from '@vault/infra/storage';
 import { UsersService } from '@vault/modules/user';
 
@@ -9,6 +10,7 @@ import { OrganisationRepository } from './organisation.repository';
 import type { IOrganisation } from './organisation.model';
 import type { IOrgInvite } from './org-invite.model';
 import type {
+    IIncomingOrgInvitationView,
     IOrgAuditEventView,
     IOrgInviteView,
     IOrgMemberView,
@@ -42,11 +44,49 @@ const toInviteView = (invite: IOrgInvite): IOrgInviteView => ({
     orgId: invite.orgId,
     code: invite.code,
     role: invite.role,
+    ...(invite.targetUserId ? { targetUserId: invite.targetUserId } : {}),
+    status: invite.status ?? 'pending',
     expiresAt: invite.expiresAt,
     ...(invite.maxUses !== undefined ? { maxUses: invite.maxUses } : {}),
     usesCount: invite.usesCount,
     createdAt: invite.createdAt,
 });
+
+const notifyOrgHeads = async (params: {
+    org: IOrganisation;
+    memberUserId: string;
+    role: string;
+    outcome: 'joined_by_code' | 'accepted_invite' | 'declined_invite';
+}): Promise<void> => {
+    try {
+        const [member, owners] = await Promise.all([
+            UsersService.findUserById(params.memberUserId),
+            OrganisationRepository.listOwners(params.org.orgId),
+        ]);
+        if (!member || owners.length === 0) return;
+        const ownerUsers = await Promise.all(owners.map((o) => UsersService.findUserById(o.userId)));
+        await Promise.all(
+            ownerUsers
+                .filter((u): u is NonNullable<typeof u> => u !== null)
+                .map((owner) =>
+                    MailService.sendOrgHeadJoinNotice({
+                        to: owner.email,
+                        ownerName: owner.name,
+                        orgName: params.org.name,
+                        memberName: member.name,
+                        memberTag: member.tag,
+                        role: params.role,
+                        outcome: params.outcome,
+                    }),
+                ),
+        );
+    } catch (err) {
+        Logger.warn('Failed to notify organisation heads', {
+            orgId: params.org.orgId,
+            error: err instanceof Error ? err.message : String(err),
+        });
+    }
+};
 
 const requireRole = async (orgId: string, userId: string, allowed: OrgRole[]): Promise<OrgRole> => {
     const membership = await OrganisationRepository.findMembership(orgId, userId);
@@ -283,8 +323,148 @@ export const OrganisationService = {
         await OrganisationRepository.incrementInviteUses(invite._id);
         const counts = await OrganisationRepository.countMembersForOrgs([invite.orgId]);
         Logger.info('User joined organisation', { orgId: invite.orgId, userId, role: invite.role });
-        await this.recordAudit({ orgId: invite.orgId, actorUserId: userId, action: 'member.joined', detail: `Role: ${invite.role}` });
+        await this.recordAudit({ orgId: invite.orgId, actorUserId: userId, action: 'member.joined', detail: `Joined via code (${invite.role})` });
+        void notifyOrgHeads({ org, memberUserId: userId, role: invite.role, outcome: 'joined_by_code' });
         return toPublicOrg(org, invite.role, counts.get(invite.orgId) ?? 1);
+    },
+
+    async createDirectInvite(
+        orgId: string,
+        actorUserId: string,
+        input: { identifier: string; role: Exclude<OrgRole, 'owner'>; expiresInHours: number },
+    ): Promise<IOrgInviteView> {
+        await requireRole(orgId, actorUserId, ['owner', 'admin']);
+        const org = await OrganisationRepository.findOrgById(orgId);
+        if (!org) throw new CustomError('Organisation not found', StatusCodes.NOT_FOUND);
+
+        const cleanIdentifier = input.identifier.trim().replace(/^@/, '');
+        const creds = await UsersService.findCredentialsByIdentifier(cleanIdentifier);
+        if (!creds) throw new CustomError('User not found', StatusCodes.NOT_FOUND);
+        const targetUser = creds.user;
+
+        const existingMember = await OrganisationRepository.findMembership(orgId, targetUser.userId);
+        if (existingMember) {
+            throw new CustomError('This user is already a member of the organisation', StatusCodes.CONFLICT);
+        }
+        const existingInvite = await OrganisationRepository.findPendingDirectInvite(orgId, targetUser.userId);
+        if (existingInvite) {
+            throw new CustomError('An invitation is already pending for this user', StatusCodes.CONFLICT);
+        }
+
+        const code = randomBytes(9).toString('base64url');
+        const expiresAt = new Date(Date.now() + input.expiresInHours * 3600 * 1000);
+        const invite = await OrganisationRepository.createInvite({
+            orgId,
+            code,
+            role: input.role,
+            createdBy: actorUserId,
+            targetUserId: targetUser.userId,
+            expiresAt,
+            maxUses: 1,
+        });
+
+        const inviter = await UsersService.findUserById(actorUserId);
+        void MailService.sendOrgInviteEmail({
+            to: targetUser.email,
+            recipientName: targetUser.name,
+            orgName: org.name,
+            orgSlug: org.slug,
+            role: input.role,
+            invitedByName: inviter?.name ?? 'An admin',
+            invitedByTag: inviter?.tag ?? 'admin',
+        });
+
+        await this.recordAudit({
+            orgId,
+            actorUserId,
+            action: 'invite.created',
+            targetId: invite._id,
+            detail: `Invited @${targetUser.tag} as ${input.role}`,
+        });
+
+        return toInviteView(invite);
+    },
+
+    async listIncomingInvitations(userId: string): Promise<IIncomingOrgInvitationView[]> {
+        const invites = await OrganisationRepository.listIncomingInvites(userId);
+        if (invites.length === 0) return [];
+        const orgIds = [...new Set(invites.map((i) => i.orgId))];
+        const inviterIds = [...new Set(invites.map((i) => i.createdBy))];
+        const [orgs, inviters] = await Promise.all([
+            OrganisationRepository.findOrgsByIds(orgIds),
+            Promise.all(inviterIds.map((id) => UsersService.findUserById(id))),
+        ]);
+        const orgMap = new Map(orgs.map((o) => [o.orgId, o]));
+        const inviterMap = new Map(
+            inviters.filter((u): u is NonNullable<typeof u> => u !== null).map((u) => [u.userId, u]),
+        );
+
+        return invites
+            .map((inv): IIncomingOrgInvitationView | null => {
+                const org = orgMap.get(inv.orgId);
+                if (!org) return null;
+                const inviter = inviterMap.get(inv.createdBy);
+                return {
+                    inviteId: inv._id,
+                    orgId: org.orgId,
+                    orgName: org.name,
+                    orgSlug: org.slug,
+                    ...(org.logoPath ? { orgLogoUrl: buildLogoUrl(org) } : {}),
+                    role: inv.role,
+                    invitedByName: inviter?.name ?? 'Organisation admin',
+                    invitedByTag: inviter?.tag ?? 'admin',
+                    expiresAt: inv.expiresAt,
+                    createdAt: inv.createdAt,
+                };
+            })
+            .filter((item): item is IIncomingOrgInvitationView => item !== null);
+    },
+
+    async acceptInvitation(inviteId: string, userId: string): Promise<IPublicOrganisation> {
+        const invite = await OrganisationRepository.findInviteById(inviteId);
+        if (!invite || invite.targetUserId !== userId) {
+            throw new CustomError('Invitation not found', StatusCodes.NOT_FOUND);
+        }
+        if (invite.status !== 'pending') {
+            throw new CustomError(`Invitation has already been ${invite.status}`, StatusCodes.CONFLICT);
+        }
+        if (invite.expiresAt.getTime() <= Date.now()) {
+            throw new CustomError('This invitation has expired', StatusCodes.GONE);
+        }
+        const org = await OrganisationRepository.findOrgById(invite.orgId);
+        if (!org) throw new CustomError('Organisation not found', StatusCodes.NOT_FOUND);
+
+        const existing = await OrganisationRepository.findMembership(invite.orgId, userId);
+        if (!existing) {
+            await OrganisationRepository.addMembership(invite.orgId, userId, invite.role);
+        }
+        await OrganisationRepository.markInviteStatus(inviteId, 'accepted');
+        await OrganisationRepository.incrementInviteUses(inviteId);
+        const counts = await OrganisationRepository.countMembersForOrgs([invite.orgId]);
+
+        await this.recordAudit({
+            orgId: invite.orgId,
+            actorUserId: userId,
+            action: 'member.joined',
+            detail: `Accepted invitation (${invite.role})`,
+        });
+        void notifyOrgHeads({ org, memberUserId: userId, role: invite.role, outcome: 'accepted_invite' });
+        return toPublicOrg(org, existing?.role ?? invite.role, counts.get(invite.orgId) ?? 1);
+    },
+
+    async declineInvitation(inviteId: string, userId: string): Promise<void> {
+        const invite = await OrganisationRepository.findInviteById(inviteId);
+        if (!invite || invite.targetUserId !== userId) {
+            throw new CustomError('Invitation not found', StatusCodes.NOT_FOUND);
+        }
+        if (invite.status !== 'pending') {
+            throw new CustomError(`Invitation has already been ${invite.status}`, StatusCodes.CONFLICT);
+        }
+        await OrganisationRepository.markInviteStatus(inviteId, 'declined');
+        const org = await OrganisationRepository.findOrgById(invite.orgId);
+        if (org) {
+            void notifyOrgHeads({ org, memberUserId: userId, role: invite.role, outcome: 'declined_invite' });
+        }
     },
 
     async updateMemberRole(orgId: string, actorUserId: string, targetUserId: string, nextRole: OrgRole): Promise<void> {

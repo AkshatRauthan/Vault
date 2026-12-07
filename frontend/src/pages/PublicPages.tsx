@@ -590,7 +590,7 @@ export function VerifyLookupPage() {
       form.append('file', file);
       const result = await api.documents.verifyEmbedded(form);
       navigate(`/verify/${result.documentId}/${result.versionId}/results`, {
-        state: { result, file, fileName: file.name },
+        state: { result, file, fileName: file.name, embeddedProof: true },
       });
     } catch (cause) {
       setError(errorMessage(cause, 'Could not verify embedded proof in this PDF.'));

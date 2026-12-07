@@ -29,9 +29,24 @@ export interface IOrgInviteView {
     orgId: string;
     code: string;
     role: Exclude<OrgRole, 'owner'>;
+    targetUserId?: string;
+    status: 'pending' | 'accepted' | 'declined';
     expiresAt: Date;
     maxUses?: number;
     usesCount: number;
+    createdAt: Date;
+}
+
+export interface IIncomingOrgInvitationView {
+    inviteId: string;
+    orgId: string;
+    orgName: string;
+    orgSlug: string;
+    orgLogoUrl?: string;
+    role: Exclude<OrgRole, 'owner'>;
+    invitedByName: string;
+    invitedByTag: string;
+    expiresAt: Date;
     createdAt: Date;
 }
 

@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, Building2, Plus, Trash2, UserPlus, Users } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { useWorkspace } from '../workspace/WorkspaceContext';
-import { api, type OrgAuditEvent, type OrgInvite, type OrgMember, type OrgRole, type Organisation } from '../lib/api';
+import { api, type IncomingOrgInvitation, type OrgAuditEvent, type OrgInvite, type OrgMember, type OrgRole, type Organisation } from '../lib/api';
 import { errorMessage, formatDate } from '../lib/format';
 import { Avatar, Button, CopyButton, EmptyState, Field, Modal, Notice, PageHeading, Spinner, Status } from '../components/UI';
 import { useFreshAuth } from '../components/useFreshAuth';
@@ -11,6 +11,8 @@ import { useToast } from '../components/ToastContext';
 
 export function OrganisationsPage() {
   const [orgs, setOrgs] = useState<Organisation[]>([]);
+  const [invitations, setInvitations] = useState<IncomingOrgInvitation[]>([]);
+  const [inviteActionId, setInviteActionId] = useState('');
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
 
@@ -34,12 +36,45 @@ export function OrganisationsPage() {
     setBusy(true);
     setError('');
     try {
-      const res = await api.organisations.listMine();
-      setOrgs(res.organisations);
+      const [orgsRes, invRes] = await Promise.all([
+        api.organisations.listMine(),
+        api.organisations.listIncomingInvitations(),
+      ]);
+      setOrgs(orgsRes.organisations);
+      setInvitations(invRes.invitations);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function acceptIncoming(inv: IncomingOrgInvitation) {
+    setInviteActionId(inv.inviteId);
+    try {
+      const res = await api.organisations.acceptInvitation(inv.inviteId);
+      setInvitations((prev) => prev.filter((i) => i.inviteId !== inv.inviteId));
+      setOrgs((prev) => [res.organisation, ...prev]);
+      await refreshOrganisations();
+      setActiveOrgId(res.organisation.orgId);
+      notify(`Joined ${res.organisation.name}`, 'success');
+    } catch (cause) {
+      notify(errorMessage(cause, 'Could not accept invitation.'), 'error');
+    } finally {
+      setInviteActionId('');
+    }
+  }
+
+  async function declineIncoming(inv: IncomingOrgInvitation) {
+    setInviteActionId(inv.inviteId);
+    try {
+      await api.organisations.declineInvitation(inv.inviteId);
+      setInvitations((prev) => prev.filter((i) => i.inviteId !== inv.inviteId));
+      notify('Invitation declined', 'success');
+    } catch (cause) {
+      notify(errorMessage(cause, 'Could not decline invitation.'), 'error');
+    } finally {
+      setInviteActionId('');
     }
   }
 
@@ -120,6 +155,44 @@ export function OrganisationsPage() {
         }
       />
       {error ? <Notice kind="error">{error}</Notice> : null}
+      {invitations.length ? (
+        <section className="proof-section" style={{ marginBottom: '1.25rem' }}>
+          <div className="eyebrow">PENDING INVITATIONS</div>
+          <h2>Invitations to join</h2>
+          <div className="document-list">
+            {invitations.map((inv) => (
+              <div className="document-row" key={inv.inviteId}>
+                <div className="document-row-link" style={{ cursor: 'default' }}>
+                  <Avatar name={inv.orgName} src={inv.orgLogoUrl} />
+                  <div className="document-row-main">
+                    <strong>{inv.orgName}</strong>
+                    <span>
+                      @{inv.orgSlug} · Invited by @{inv.invitedByTag} as <strong>{inv.role}</strong>
+                    </span>
+                  </div>
+                </div>
+                <div className="document-row-actions">
+                  <Button
+                    size="small"
+                    onClick={() => void acceptIncoming(inv)}
+                    loading={inviteActionId === inv.inviteId}
+                  >
+                    Accept
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    onClick={() => void declineIncoming(inv)}
+                    disabled={inviteActionId === inv.inviteId}
+                  >
+                    Decline
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
       {busy ? (
         <Spinner label="Loading organisations" />
       ) : orgs.length ? (
@@ -274,6 +347,8 @@ export function OrganisationDetailPage() {
 
   const [inviteRole, setInviteRole] = useState<Exclude<OrgRole, 'owner'>>('member');
   const [inviteBusy, setInviteBusy] = useState(false);
+  const [directIdentifier, setDirectIdentifier] = useState('');
+  const [directBusy, setDirectBusy] = useState(false);
 
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -371,6 +446,25 @@ export function OrganisationDetailPage() {
       notify(errorMessage(cause, 'Could not create invite.'), 'error');
     } finally {
       setInviteBusy(false);
+    }
+  }
+
+  async function sendDirectInvite(event: React.FormEvent) {
+    event.preventDefault();
+    if (!directIdentifier.trim()) return;
+    setDirectBusy(true);
+    try {
+      const res = await api.organisations.createDirectInvite(orgId, {
+        identifier: directIdentifier.trim(),
+        role: inviteRole,
+      });
+      setInvites((prev) => [res.invite, ...prev]);
+      setDirectIdentifier('');
+      notify('Invitation sent (email reminder dispatched)', 'success');
+    } catch (cause) {
+      notify(errorMessage(cause, 'Could not send invitation.'), 'error');
+    } finally {
+      setDirectBusy(false);
     }
   }
 
@@ -526,6 +620,19 @@ export function OrganisationDetailPage() {
           <h2>Invite members</h2>
           {canManage ? (
             <>
+              <form className="form-stack" onSubmit={sendDirectInvite} style={{ marginBottom: '1rem' }}>
+                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <input
+                    style={{ flex: 1, minWidth: 170 }}
+                    placeholder="Invite by @tag or email"
+                    value={directIdentifier}
+                    onChange={(e) => setDirectIdentifier(e.target.value)}
+                  />
+                  <Button type="submit" size="small" loading={directBusy} disabled={!directIdentifier.trim()}>
+                    <UserPlus size={14} /> Send invite
+                  </Button>
+                </div>
+              </form>
               <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '1rem' }}>
                 <select
                   className="sort-select"

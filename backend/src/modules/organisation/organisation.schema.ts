@@ -23,6 +23,16 @@ export const createInviteBodySchema = z.object({
     maxUses: z.coerce.number().int().min(1).max(1000).optional(),
 });
 
+export const createDirectInviteBodySchema = z.object({
+    identifier: z.string().trim().min(1, 'User @tag or email is required').max(254, 'Identifier is too long'),
+    role: z.enum(['admin', 'member', 'viewer']).default('member'),
+    expiresInHours: z.coerce.number().int().min(1).max(24 * 30).default(72),
+});
+
+export const invitationIdParamsSchema = z.object({
+    inviteId: z.string().uuid('Invalid invitation id'),
+});
+
 export const joinOrgBodySchema = z.object({
     code: z.string().trim().min(4, 'Invite code is required').max(128, 'Invite code is too long'),
 });
@@ -46,6 +56,8 @@ export const orgMemberParamsSchema = orgParamsSchema.extend({
 export type CreateOrgBody = z.infer<typeof createOrgBodySchema>;
 export type UpdateOrgBody = z.infer<typeof updateOrgBodySchema>;
 export type CreateInviteBody = z.infer<typeof createInviteBodySchema>;
+export type CreateDirectInviteBody = z.infer<typeof createDirectInviteBodySchema>;
+export type InvitationIdParams = z.infer<typeof invitationIdParamsSchema>;
 export type JoinOrgBody = z.infer<typeof joinOrgBodySchema>;
 export type UpdateMemberRoleBody = z.infer<typeof updateMemberRoleBodySchema>;
 export type OrgParams = z.infer<typeof orgParamsSchema>;

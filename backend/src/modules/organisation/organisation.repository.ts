@@ -56,6 +56,9 @@ export const OrganisationRepository = {
     countOwners: (orgId: string): Promise<number> =>
         OrgMembershipModel.countDocuments({ orgId, role: 'owner' }).exec(),
 
+    listOwners: (orgId: string): Promise<IOrgMembership[]> =>
+        OrgMembershipModel.find({ orgId, role: 'owner' }).lean<IOrgMembership[]>().exec(),
+
     countMembersForOrgs: async (orgIds: string[]): Promise<Map<string, number>> => {
         if (orgIds.length === 0) return new Map();
         const rows = await OrgMembershipModel.aggregate<{ _id: string; count: number }>([
@@ -86,6 +89,7 @@ export const OrganisationRepository = {
         code: string;
         role: Exclude<OrgRole, 'owner'>;
         createdBy: string;
+        targetUserId?: string;
         expiresAt: Date;
         maxUses?: number;
     }): Promise<IOrgInvite> =>
@@ -93,6 +97,25 @@ export const OrganisationRepository = {
 
     listInvites: (orgId: string): Promise<IOrgInvite[]> =>
         OrgInviteModel.find({ orgId }).sort({ createdAt: -1 }).lean<IOrgInvite[]>().exec(),
+
+    listIncomingInvites: (targetUserId: string): Promise<IOrgInvite[]> =>
+        OrgInviteModel.find({ targetUserId, status: 'pending', expiresAt: { $gt: new Date() } })
+            .sort({ createdAt: -1 })
+            .lean<IOrgInvite[]>()
+            .exec(),
+
+    findInviteById: (inviteId: string): Promise<IOrgInvite | null> =>
+        OrgInviteModel.findById(inviteId).lean<IOrgInvite>().exec(),
+
+    findPendingDirectInvite: (orgId: string, targetUserId: string): Promise<IOrgInvite | null> =>
+        OrgInviteModel.findOne({ orgId, targetUserId, status: 'pending', expiresAt: { $gt: new Date() } })
+            .lean<IOrgInvite>()
+            .exec(),
+
+    markInviteStatus: (inviteId: string, status: 'accepted' | 'declined'): Promise<IOrgInvite | null> =>
+        OrgInviteModel.findOneAndUpdate({ _id: inviteId, status: 'pending' }, { $set: { status } }, { new: true })
+            .lean<IOrgInvite>()
+            .exec(),
 
     findInviteByCode: (code: string): Promise<IOrgInvite | null> =>
         OrgInviteModel.findOne({ code }).lean<IOrgInvite>().exec(),

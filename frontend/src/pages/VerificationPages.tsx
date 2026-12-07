@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, CheckCircle2, FileCheck2, Link2, Maximize2, Minimize2, UploadCloud, X, XCircle } from 'lucide-react';
-import { api, MAX_UPLOAD_BYTES, type ParagraphChange, type VerificationResult } from '../lib/api';
-import { errorMessage, formatBytes, shortId, titleCase } from '../lib/format';
-import { Button, Notice, PageHeading, Status } from '../components/UI';
+import { AlertTriangle, ArrowDownToLine, ArrowRight, CheckCircle2, ChevronRight, ChevronsLeft, ChevronsRight, FileCheck2, Link2, Maximize2, Minimize2, UploadCloud, X, XCircle } from 'lucide-react';
+import { api, MAX_UPLOAD_BYTES, type ParagraphChange, type ProofBundle, type VerificationResult } from '../lib/api';
+import { errorMessage, formatBytes, formatDate, shortId, titleCase } from '../lib/format';
+import { Avatar, Button, Notice, PageHeading, Status } from '../components/UI';
 import { PublicLayout } from '../components/Layouts';
 import { useAuth } from '../auth/AuthContext';
 import { PdfDiffLegend, PdfEvidenceViewer } from '../components/PdfEvidenceViewer';
@@ -166,11 +166,13 @@ export function VerifyPage() {
 export function VerifyResultsPage() {
   const { documentId = '', versionId = '' } = useParams();
   const location = useLocation();
-  const state = location.state as { result?: VerificationResult; file?: File; fileName?: string } | null;
+  const state = location.state as { result?: VerificationResult; file?: File; fileName?: string; embeddedProof?: boolean } | null;
   const result = state?.result;
   const file = state?.file;
+  const embeddedProof = Boolean(state?.embeddedProof);
   const { user } = useAuth();
   const [originalFile, setOriginalFile] = useState<Blob | null>(null);
+  const [proofMeta, setProofMeta] = useState<ProofBundle | null>(null);
   const [originalPage, setOriginalPage] = useState(1);
   const [candidatePage, setCandidatePage] = useState(1);
   const [syncPages, setSyncPages] = useState(true);
@@ -179,6 +181,7 @@ export function VerifyResultsPage() {
   const [sideBySide, setSideBySide] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
   const [selectedSegmentId, setSelectedSegmentId] = useState<string | null>(null);
+  const [activeChangeIndex, setActiveChangeIndex] = useState<number>(0);
 
   useEffect(() => {
     if (!fullscreen) return;
@@ -199,6 +202,22 @@ export function VerifyResultsPage() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!result || !documentId || !versionId) return;
+    let live = true;
+    api.documents
+      .proof(documentId, versionId)
+      .then((bundle) => {
+        if (live) setProofMeta(bundle);
+      })
+      .catch(() => {
+        if (live) setProofMeta(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [result, documentId, versionId]);
 
   useEffect(() => {
     if (!result || !user) return;
@@ -269,7 +288,7 @@ export function VerifyResultsPage() {
     if (syncPages) setOriginalPage(next);
   }
 
-  function focusChange(change: ParagraphChange) {
+  function focusChange(change: ParagraphChange, index?: number) {
     const origPage = change.original?.page;
     const currPage = change.current?.page;
     if (typeof origPage === 'number' && typeof currPage === 'number') {
@@ -284,6 +303,78 @@ export function VerifyResultsPage() {
       if (syncPages) setCandidatePage(origPage);
     }
     setSelectedSegmentId(change.segmentId || null);
+    if (typeof index === 'number') {
+      setActiveChangeIndex(index);
+    }
+  }
+
+  function focusChangeAt(index: number) {
+    if (!changes.length) return;
+    const clamped = ((index % changes.length) + changes.length) % changes.length;
+    if (zoom < 1.35) setZoom(1.4);
+    focusChange(changes[clamped], clamped);
+  }
+
+  useEffect(() => {
+    if (!changes.length) return;
+    setZoom((prev) => (prev < 1.35 ? 1.4 : prev));
+    focusChange(changes[0], 0);
+  }, [result]);
+
+  function downloadReceipt() {
+    const receipt = {
+      schema: 'vault-verification-receipt/v1',
+      verifiedAt: new Date().toISOString(),
+      source: embeddedProof ? 'embedded-pdf-proof' : 'lookup',
+      fileName: state?.fileName || null,
+      documentId,
+      versionId,
+      verdict: !signatureChecksPass ? 'FAILED' : exactMatch ? 'VERIFIED' : 'MODIFIED',
+      stages: {
+        preflight: { passed: (byte.candidateSize ?? 0) > 0, candidateSizeBytes: byte.candidateSize ?? 0 },
+        authenticity: {
+          certificateValid: byte.certificateValid,
+          signerBinding: byte.signerBinding,
+          signatureValid: byte.signatureValid,
+          keyStatus: byte.keyStatus,
+        },
+        fileIntegrity: {
+          byteIdentical: exactMatch,
+          sizeMatches: byte.sizeMatches,
+          originalSizeBytes: byte.originalSize,
+          candidateSizeBytes: byte.candidateSize,
+          differingSections: byte.differingChunks.length,
+        },
+        contentDiff: result?.paragraphEvidence
+          ? {
+              totalChanges: changedCount,
+              modified: countByStatus('modified'),
+              added: countByStatus('added'),
+              removed: countByStatus('removed'),
+              moved: countByStatus('moved'),
+            }
+          : { unavailableReason: result?.paragraphEvidenceUnavailableReason || null },
+      },
+      ...(proofMeta?.organisation ? { organisation: proofMeta.organisation } : {}),
+      ...(proofMeta?.coSignatures?.length
+        ? {
+            coSignatures: proofMeta.coSignatures.map((c) => ({
+              name: c.signerName,
+              tag: c.signerTag,
+              keyId: c.keyId,
+              keyVersion: c.keyVersion,
+              signedAt: c.signedAt,
+            })),
+          }
+        : {}),
+    };
+    const blob = new Blob([JSON.stringify(receipt, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `vault-verification-receipt-${shortId(versionId, 8)}.json`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
   function formatChangePageLabel(change: ParagraphChange): string {
@@ -317,6 +408,12 @@ export function VerifyResultsPage() {
             <p>
               {state?.fileName || 'Uploaded PDF'} compared against signed version <code>{shortId(versionId, 10)}</code>.
             </p>
+            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginTop: '0.5rem', alignItems: 'center' }}>
+              {embeddedProof ? <Status state="ok">Verified via embedded PDF proof</Status> : null}
+              <Button variant="secondary" size="small" onClick={downloadReceipt}>
+                <ArrowDownToLine size={14} /> Download receipt
+              </Button>
+            </div>
           </div>
           <div
             className={`result-stamp ${!signatureChecksPass ? 'is-failed' : exactMatch ? 'is-exact' : 'is-changed'}`}
@@ -332,130 +429,199 @@ export function VerifyResultsPage() {
           </div>
         </div>
 
-        <section className="evidence-grid">
-          <article className="evidence-cell">
-            <div className="evidence-cell-heading">
-              <span>SIGNATURE &amp; AUTHENTICITY</span>
-              <Status state={proofTrusted ? 'ok' : signatureChecksPass ? 'warning' : 'danger'}>
-                {proofStatusLabel}
-              </Status>
+        <section className="proof-section" style={{ marginBottom: '1.25rem' }}>
+          <div className="section-title-row">
+            <div>
+              <div className="eyebrow">VERIFICATION PIPELINE</div>
+              <h2>Stage-by-stage findings</h2>
             </div>
-            <h2>
-              {signatureChecksPass
-                ? keyTrustAcceptable
-                  ? 'Signed & authentic'
-                  : byte.keyStatus === 'revoked'
-                    ? 'Signature valid · key was revoked'
-                    : 'Signature valid · key status unknown'
-                : 'Signature check failed'}
-            </h2>
-            <p>
-              Confirms this record was genuinely signed by the document owner and hasn't been forged.
-            </p>
-            <div className="check-list">
-              <CheckRow label="Vault platform certificate" checked={byte.certificateValid} />
-              <CheckRow label="Signer identity match" checked={byte.signerBinding} />
-              <CheckRow label="Digital signature" checked={byte.signatureValid} />
-            </div>
-          </article>
-
-          <article className="evidence-cell">
-            <div className="evidence-cell-heading">
-              <span>FILE COMPARISON</span>
-              <Status state={exactMatch ? 'ok' : 'warning'}>{exactMatch ? 'Exact match' : 'Modified'}</Status>
-            </div>
-            <h2>{exactMatch ? 'Identical to original' : 'File differs from original'}</h2>
-            <p>
-              {exactMatch
-                ? 'Every byte of your PDF matches the original signed document.'
-                : 'This PDF is not identical to the signed version.'}
-            </p>
-            <div className="size-comparison">
-              <div>
-                <span>Original size</span>
-                <strong>{formatBytes(byte.originalSize)}</strong>
-              </div>
-              <div>
-                <span>Uploaded file</span>
-                <strong>{formatBytes(byte.candidateSize)}</strong>
-              </div>
-            </div>
-            {typeof byte.sizeMatches === 'boolean' ? (
-              <div className="detail-row">
-                <span>File size match</span>
-                <strong>{byte.sizeMatches ? 'Same size' : 'Different size'}</strong>
-              </div>
-            ) : null}
-          </article>
-
-          <article className="evidence-cell">
-            <div className="evidence-cell-heading">
-              <span>TAMPER-PROOF RECORD</span>
-              <Status state={byte.indexTrusted ? 'ok' : 'warning'}>
-                {byte.indexTrusted ? 'Verified' : 'Unavailable'}
-              </Status>
-            </div>
-            <h2>{byte.indexTrusted ? 'Proof record intact' : 'Record needs attention'}</h2>
-            <p>
-              Confirms Vault's stored file fingerprint hasn't been altered since the document was signed.
-            </p>
-            <div className="detail-row" style={{ marginTop: 'auto' }}>
-              <span>Signing key status</span>
-              <strong>{titleCase(byte.keyStatus)}</strong>
-            </div>
-          </article>
-        </section>
-
-        {!exactMatch && byte.differingChunks.length ? (
-          <section className="byte-diff-section">
-            <div className="section-title-row">
-              <div>
-                <div className="eyebrow">BYTE LOCALIZATION</div>
-                <h2>Different file regions</h2>
-                <p>
-                  {byte.differingChunks.length} differing chunks returned
-                  {byte.differingChunks.length === 100 ? ' (100-chunk display cap reached)' : ''}. These are positional
-                  64 KiB byte ranges, not page or paragraph locations.
-                </p>
-              </div>
-              <span className="record-muted">FIRST CHUNK {byte.firstDifferingChunk ?? '—'}</span>
-            </div>
-            <p className="byte-localization-note">
-              {byte.localization || 'Positional chunk comparison. Ranges after a size change may be shifted.'}
-            </p>
-            <details className="chunk-diff-details">
-              <summary>Inspect byte ranges</summary>
-              <div className="chunk-diff-list">
-                {byte.differingChunks.slice(0, 20).map((chunk) => (
-                  <div className="chunk-diff-row" key={chunk.index}>
-                    <strong>Chunk {chunk.index}</strong>
-                    <span>
-                      <small>Original</small>
-                      <code>
-                        {chunk.original
-                          ? `${chunk.original.from.toLocaleString()}–${chunk.original.to.toLocaleString()}`
-                          : 'No corresponding bytes'}
-                      </code>
-                    </span>
-                    <span>
-                      <small>Candidate</small>
-                      <code>
-                        {chunk.candidate
-                          ? `${chunk.candidate.from.toLocaleString()}–${chunk.candidate.to.toLocaleString()}`
-                          : 'No corresponding bytes'}
-                      </code>
-                    </span>
-                  </div>
-                ))}
-              </div>
-              {byte.differingChunks.length > 20 ? (
-                <p className="record-muted" style={{ marginTop: '0.75rem' }}>
-                  Showing the first 20 of {byte.differingChunks.length} returned chunks.
-                </p>
+          </div>
+          {proofMeta?.organisation || (proofMeta?.coSignatures && proofMeta.coSignatures.length > 0) ? (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '1rem',
+                flexWrap: 'wrap',
+                padding: '0.65rem 0.85rem',
+                borderRadius: 'var(--radius-control)',
+                background: 'var(--sunk)',
+                marginBottom: '0.5rem',
+                fontSize: '0.85rem',
+              }}
+            >
+              {proofMeta.organisation ? (
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <Avatar name={proofMeta.organisation.name} src={proofMeta.organisation.logoUrl} small />
+                  <span>
+                    Signed by <strong>{proofMeta.organisation.name}</strong>{' '}
+                    <span style={{ color: 'var(--mut)' }}>@{proofMeta.organisation.slug}</span>
+                  </span>
+                </div>
               ) : null}
-            </details>
-          </section>
-        ) : null}
+              {proofMeta.coSignatures && proofMeta.coSignatures.length > 0 ? (
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <span style={{ color: 'var(--mut)' }}>Co-signed by</span>
+                  {proofMeta.coSignatures.map((co) => (
+                    <span
+                      key={co.coSignatureId}
+                      title={`Key v${co.keyVersion} · ${formatDate(co.signedAt, true)}`}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                    >
+                      <Avatar name={co.signerName} src={co.signerAvatarUrl} small />
+                      <strong>@{co.signerTag}</strong>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="pipeline-timeline" role="list" aria-label="Verification pipeline stages">
+            <article className="pipeline-step" role="listitem">
+              <div className="pipeline-track">
+                <div className={`pipeline-node ${(byte.candidateSize ?? 0) > 0 ? 'is-ok' : 'is-danger'}`}>0</div>
+              </div>
+              <div className="pipeline-card">
+                <div className="pipeline-card-head">
+                  <span>PRE-FLIGHT</span>
+                  <Status state={(byte.candidateSize ?? 0) > 0 ? 'ok' : 'danger'}>
+                    {(byte.candidateSize ?? 0) > 0 ? 'Passed' : 'Failed'}
+                  </Status>
+                </div>
+                <h3>File check</h3>
+                <p>
+                  {(byte.candidateSize ?? 0) > 0
+                    ? `Your PDF (${formatBytes(byte.candidateSize)}) was read safely and prepared for verification.`
+                    : 'The uploaded file could not be read as a valid PDF.'}
+                </p>
+              </div>
+            </article>
+
+            <article className="pipeline-step" role="listitem">
+              <div className="pipeline-track">
+                <div className={`pipeline-node ${proofTrusted ? 'is-ok' : signatureChecksPass ? 'is-warning' : 'is-danger'}`}>
+                  1
+                </div>
+              </div>
+              <div className="pipeline-card">
+                <div className="pipeline-card-head">
+                  <span>STAGE 1</span>
+                  <Status state={proofTrusted ? 'ok' : signatureChecksPass ? 'warning' : 'danger'}>
+                    {proofStatusLabel}
+                  </Status>
+                </div>
+                <h3>Authenticity</h3>
+                <p>
+                  {proofTrusted
+                    ? 'Confirmed genuine. Signed by the original owner with an active signing key.'
+                    : signatureChecksPass
+                      ? `Signature is valid, but the signing key status is ${byte.keyStatus}.`
+                      : 'Signature check failed. This record could not be verified as authentic.'}
+                </p>
+              </div>
+            </article>
+
+            <article className="pipeline-step" role="listitem">
+              <div className="pipeline-track">
+                <div className={`pipeline-node ${exactMatch ? 'is-ok' : byte.indexTrusted ? 'is-warning' : 'is-danger'}`}>
+                  2
+                </div>
+              </div>
+              <div className="pipeline-card">
+                <div className="pipeline-card-head">
+                  <span>STAGE 2</span>
+                  <Status state={exactMatch ? 'ok' : byte.indexTrusted ? 'warning' : 'danger'}>
+                    {exactMatch ? 'Exact match' : `${byte.differingChunks.length} ${byte.differingChunks.length === 1 ? 'section' : 'sections'}`}
+                  </Status>
+                </div>
+                <h3>File integrity</h3>
+                <p>
+                  {exactMatch
+                    ? `Every byte matches the original signed file (${formatBytes(byte.originalSize)}).`
+                    : `File was altered (${byte.differingChunks.length} ${byte.differingChunks.length === 1 ? 'section differs' : 'sections differ'} from the original ${formatBytes(byte.originalSize)} file).`}
+                </p>
+              </div>
+            </article>
+
+            <article className="pipeline-step" role="listitem">
+              <div className="pipeline-track">
+                <div
+                  className={`pipeline-node ${
+                    result.paragraphEvidence
+                      ? changedCount === 0
+                        ? 'is-ok'
+                        : 'is-warning'
+                      : result.textEvidence
+                        ? result.textEvidence.differingPages?.length
+                          ? 'is-warning'
+                          : 'is-ok'
+                        : ''
+                  }`}
+                >
+                  3
+                </div>
+              </div>
+              <div className="pipeline-card">
+                <div className="pipeline-card-head">
+                  <span>STAGE 3</span>
+                  <Status
+                    state={
+                      result.paragraphEvidence
+                        ? changedCount === 0
+                          ? 'ok'
+                          : 'warning'
+                        : result.textEvidence
+                          ? result.textEvidence.differingPages?.length
+                            ? 'warning'
+                            : 'ok'
+                          : 'neutral'
+                    }
+                  >
+                    {result.paragraphEvidence
+                      ? changedCount === 0
+                        ? 'No changes'
+                        : `${changedCount} ${changedCount === 1 ? 'change' : 'changes'}`
+                      : result.textEvidence
+                        ? 'Checked'
+                        : 'File-only'}
+                  </Status>
+                </div>
+                <h3>Text &amp; layout</h3>
+                <p>
+                  {result.paragraphEvidence
+                    ? changedCount === 0
+                      ? 'All paragraphs match the original signed document.'
+                      : `Found ${countByStatus('modified')} edited, ${countByStatus('added')} added, ${countByStatus('removed')} removed, and ${countByStatus('moved')} moved paragraphs.`
+                    : result.paragraphEvidenceUnavailableReason || 'Only file-level comparison was run for this document.'}
+                </p>
+              </div>
+            </article>
+
+            <article className="pipeline-step" role="listitem">
+              <div className="pipeline-track">
+                <div className={`pipeline-node ${!signatureChecksPass ? 'is-danger' : exactMatch ? 'is-ok' : 'is-warning'}`}>
+                  ✓
+                </div>
+              </div>
+              <div className="pipeline-card">
+                <div className="pipeline-card-head">
+                  <span>VERDICT</span>
+                  <Status state={!signatureChecksPass ? 'danger' : exactMatch ? 'ok' : 'warning'}>
+                    {!signatureChecksPass ? 'FAILED' : exactMatch ? 'VERIFIED' : 'MODIFIED'}
+                  </Status>
+                </div>
+                <h3>Final result</h3>
+                <p>
+                  {!signatureChecksPass
+                    ? 'Verification failed. Do not trust this copy.'
+                    : exactMatch
+                      ? '100% authentic and unchanged since signing.'
+                      : `Genuine original signature, but this copy has ${changedCount > 0 ? `${changedCount} content ${changedCount === 1 ? 'change' : 'changes'}` : 'file modifications'}.`}
+                </p>
+              </div>
+            </article>
+          </div>
+        </section>
 
         {result.paragraphEvidence ? (
           <section className="paragraph-results">
@@ -555,6 +721,53 @@ export function VerifyResultsPage() {
                 </Status>
               </div>
             </div>
+            {changes.length > 0 ? (
+              <div
+                className="version-hash"
+                style={{
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: '0.85rem',
+                  gap: '0.75rem',
+                }}
+              >
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                  <Status
+                    state={
+                      changes[activeChangeIndex]?.status === 'added'
+                        ? 'ok'
+                        : changes[activeChangeIndex]?.status === 'removed'
+                          ? 'danger'
+                          : 'warning'
+                    }
+                  >
+                    {titleCase(changes[activeChangeIndex]?.status || 'modified')}
+                  </Status>
+                  <strong>
+                    Change {activeChangeIndex + 1} of {changes.length}
+                  </strong>
+                  <span style={{ color: 'var(--mut)' }}>
+                    {changes[activeChangeIndex] ? formatChangePageLabel(changes[activeChangeIndex]) : ''}
+                  </span>
+                </div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                  <Button variant="secondary" size="small" onClick={() => focusChangeAt(0)} disabled={activeChangeIndex === 0}>
+                    <ChevronsLeft size={14} /> First change
+                  </Button>
+                  <Button variant="secondary" size="small" onClick={() => focusChangeAt(activeChangeIndex + 1)}>
+                    Next change <ChevronRight size={14} />
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    onClick={() => focusChangeAt(changes.length - 1)}
+                    disabled={activeChangeIndex === changes.length - 1}
+                  >
+                    Last change <ChevronsRight size={14} />
+                  </Button>
+                </div>
+              </div>
+            ) : null}
             {file ? (
               <div className="pdf-workspace-block">
                 <PdfDiffLegend changes={changes} />
@@ -619,9 +832,31 @@ export function VerifyResultsPage() {
                   <div className="pdf-fullscreen-bar">
                     <div className="pdf-fullscreen-title">
                       <strong>Document changes</strong>
-                      <span>{changedCount} {changedCount === 1 ? 'change' : 'changes'}</span>
+                      <span>
+                        {changes.length > 0
+                          ? `Change ${activeChangeIndex + 1} of ${changes.length}`
+                          : `${changedCount} ${changedCount === 1 ? 'change' : 'changes'}`}
+                      </span>
                     </div>
                     <div className="changes-view-controls">
+                      {changes.length > 0 ? (
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                          <Button variant="secondary" size="small" onClick={() => focusChangeAt(0)} disabled={activeChangeIndex === 0}>
+                            <ChevronsLeft size={14} /> First change
+                          </Button>
+                          <Button variant="secondary" size="small" onClick={() => focusChangeAt(activeChangeIndex + 1)}>
+                            Next change <ChevronRight size={14} />
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="small"
+                            onClick={() => focusChangeAt(changes.length - 1)}
+                            disabled={activeChangeIndex === changes.length - 1}
+                          >
+                            Last change <ChevronsRight size={14} />
+                          </Button>
+                        </div>
+                      ) : null}
                       {originalFile ? (
                         <>
                           <div className="view-mode-switch" role="group" aria-label="Full screen view mode">
@@ -810,6 +1045,14 @@ export function VerifyResultsPage() {
         ) : (
           <Notice kind="info">This proof profile does not include paragraph-level evidence. Byte evidence is shown above.</Notice>
         )}
+
+        {!result.paragraphEvidence && file ? (
+          <section className="proof-section" style={{ marginBottom: '1.5rem' }}>
+            <div className="eyebrow">DOCUMENT PREVIEW</div>
+            <h2>Verified PDF</h2>
+            <PdfEvidenceViewer file={file} title={state?.fileName || 'Candidate PDF'} />
+          </section>
+        ) : null}
 
         {byte.reasons?.length ? (
           <section className="proof-section" style={{ marginBottom: '1.5rem' }}>

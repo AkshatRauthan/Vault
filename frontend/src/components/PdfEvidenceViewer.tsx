@@ -99,6 +99,23 @@ export function PdfEvidenceViewer({
     else setInternalZoom(clamped);
   };
 
+  // Automatically scroll the PDF viewport (X and Y) to center the highlighted change whenever overlays finish rendering.
+  useEffect(() => {
+    if (busy || !highlightedSegmentId || overlays.length === 0) return;
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const target = overlays.find((o) => o.change.segmentId === highlightedSegmentId);
+    if (!target) return;
+
+    const stage = wrap.querySelector('.pdf-page-stage') as HTMLElement | null;
+    const stageTop = stage ? stage.offsetTop : 0;
+    const stageLeft = stage ? stage.offsetLeft : 0;
+
+    const targetTop = Math.max(0, stageTop + target.groupTop - (wrap.clientHeight - target.groupHeight) / 2);
+    const targetLeft = Math.max(0, stageLeft + target.groupLeft - (wrap.clientWidth - target.groupWidth) / 2);
+    wrap.scrollTo({ top: targetTop, left: targetLeft, behavior: 'smooth' });
+  }, [highlightedSegmentId, overlays, busy]);
+
   // Non-passive wheel & pinch listeners so Ctrl/Cmd+scroll or trackpad pinch
   // zooms ONLY the PDF and never zooms the surrounding browser page.
   useEffect(() => {
@@ -461,22 +478,7 @@ export function PdfEvidenceViewer({
                       setActiveOverlayKey((prev) => (prev === overlay.key ? null : overlay.key))
                     }
                   >
-                    {snapshotSide === 'unified' &&
-                    overlay.change.status === 'removed' &&
-                    overlay.change.original?.text ? (
-                      <span
-                        className={`pdf-removed-block ${overlay.rects.length === 1 ? 'is-single-line' : ''}`}
-                        style={{
-                          fontFamily: overlay.fontFamily,
-                          fontWeight: overlay.fontWeight,
-                          fontSize: `${overlay.fontSizePx}px`,
-                        }}
-                      >
-                        {overlay.change.original.text}
-                      </span>
-                    ) : (
-                      <span className="pdf-overlay-block" />
-                    )}
+                    <span className="pdf-overlay-block" />
                     <span className="pdf-overlay-badge">
                       {statusSymbol(overlay.change.status)} {overlay.changeIndex + 1}
                     </span>

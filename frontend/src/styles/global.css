@@ -35,7 +35,7 @@ button { color: inherit; }
 
 .page-width { width: min(calc(100% - 2rem), var(--measure)); margin-inline: auto; }
 .narrow-public-page { width: min(100%, var(--measure-narrow)); margin-inline: auto; padding-block: 2.5rem 4.5rem; }
-.results-page { padding-block: 2.5rem 4.5rem; }
+.results-page { width: min(calc(100% - 2rem), 1240px); padding-block: 2.5rem 4.5rem; }
 
 .eyebrow {
   color: var(--mut);
@@ -784,6 +784,121 @@ dialog.vault-dialog::backdrop {
 .version-hash { display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; padding: 0.55rem 0.75rem; border-radius: var(--radius-control); background: var(--sunk); font-size: 0.8rem; }
 .version-hash > span { color: var(--mut); font-size: 0.72rem; font-weight: 600; }
 
+/* Horizontal Verification Pipeline Timeline */
+.pipeline-timeline {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(150px, 1fr));
+  gap: 0.75rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+}
+.pipeline-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-width: 0;
+}
+.pipeline-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pipeline-track::before,
+.pipeline-track::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  height: 2px;
+  background: var(--line-strong);
+  transform: translateY(-50%);
+  z-index: 0;
+}
+.pipeline-track::before {
+  left: -0.375rem;
+  right: 50%;
+}
+.pipeline-track::after {
+  left: 50%;
+  right: -0.375rem;
+}
+.pipeline-step:first-child .pipeline-track::before,
+.pipeline-step:last-child .pipeline-track::after {
+  display: none;
+}
+.pipeline-node {
+  position: relative;
+  z-index: 1;
+  width: 1.85rem;
+  height: 1.85rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  font-family: var(--font-hash);
+  font-size: 0.75rem;
+  font-weight: 700;
+  border: 1.5px solid var(--line-strong);
+  background: var(--sunk);
+  color: var(--ink);
+}
+.pipeline-node.is-ok {
+  border-color: var(--ok);
+  background: var(--okbg);
+  color: var(--ok);
+}
+.pipeline-node.is-warning {
+  border-color: var(--warn);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.pipeline-node.is-danger {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.pipeline-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--pan);
+}
+.pipeline-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  flex-wrap: nowrap;
+}
+.pipeline-card-head > span:first-child {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--mut);
+  white-space: nowrap;
+}
+.pipeline-card-head .status {
+  white-space: nowrap;
+  font-size: 0.7rem;
+  padding: 0.14rem 0.45rem;
+}
+.pipeline-card h3 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 650;
+}
+.pipeline-card p {
+  margin: 0;
+  font-size: 0.79rem;
+  line-height: 1.45;
+  color: var(--mut);
+}
+
 .version-overview {
   display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 1.25rem;
   padding: 1.35rem; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--pan);
@@ -1009,8 +1124,31 @@ dialog.vault-dialog::backdrop {
 .pdf-overlay-group.status-modified .pdf-overlay-block { background: rgba(180, 100, 18, 0.10); border-color: rgba(180, 100, 18, 0.35); border-left-color: #9E5C18; }
 .pdf-overlay-group.status-removed .pdf-overlay-block { background: rgba(166, 51, 41, 0.10); border-color: rgba(166, 51, 41, 0.35); border-left-color: #A63329; }
 .pdf-overlay-group.status-moved .pdf-overlay-block { background: rgba(37, 92, 122, 0.10); border-color: rgba(37, 92, 122, 0.35); border-left-color: #255C7A; }
-.pdf-overlay-group.is-selected .pdf-overlay-block { box-shadow: 0 0 0 2px rgba(29, 28, 25, 0.18); }
-.pdf-overlay-group.is-selected .pdf-removed-block { box-shadow: 0 0 0 2px rgba(166, 51, 41, 0.25); }
+.pdf-overlay-group.is-selected {
+  z-index: 4;
+}
+.pdf-overlay-group.is-selected .pdf-overlay-block {
+  background: rgba(217, 119, 6, 0.22);
+  border-color: #d97706;
+  border-width: 2px;
+  box-shadow: 0 0 0 4px rgba(217, 119, 6, 0.28);
+}
+.pdf-overlay-group.status-added.is-selected .pdf-overlay-block {
+  background: rgba(22, 101, 68, 0.24);
+  border-color: #16a34a;
+  box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.26);
+}
+.pdf-overlay-group.status-removed.is-selected .pdf-overlay-block,
+.pdf-overlay-group.is-selected .pdf-removed-block {
+  background: rgba(166, 51, 41, 0.22);
+  border-color: #dc2626;
+  box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.28);
+}
+.pdf-overlay-group.status-moved.is-selected .pdf-overlay-block {
+  background: rgba(37, 92, 122, 0.24);
+  border-color: #0284c7;
+  box-shadow: 0 0 0 4px rgba(2, 132, 199, 0.26);
+}
 
 .pdf-overlay-badge {
   position: absolute; left: -2.35rem; top: 0; z-index: 3;
@@ -1059,7 +1197,11 @@ dialog.vault-dialog::backdrop {
 }
 .change-item.is-clickable { cursor: pointer; }
 .change-item.is-clickable:hover { border-color: var(--ctl); background: var(--sunk); }
-.change-item.is-selected { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.change-item.is-selected {
+  border-color: var(--ink);
+  background: var(--sunk);
+  box-shadow: 0 0 0 2px var(--ink);
+}
 .change-item-heading { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.55rem; font-size: 0.86rem; }
 .change-item-heading > span:last-child { margin-left: auto; color: var(--mut); font-size: 0.78rem; }
 .change-symbol {

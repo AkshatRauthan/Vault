@@ -9,6 +9,8 @@ export interface IOrgInvite {
     code: string;
     role: Exclude<OrgRole, 'owner'>;
     createdBy: string;
+    targetUserId?: string;
+    status: 'pending' | 'accepted' | 'declined';
     expiresAt: Date;
     maxUses?: number;
     usesCount: number;
@@ -23,6 +25,8 @@ const orgInviteSchema = new Schema<IOrgInvite>(
         code: { type: String, required: true, unique: true, trim: true },
         role: { type: String, required: true, enum: ['admin', 'member', 'viewer'], default: 'member' },
         createdBy: { type: String, required: true },
+        targetUserId: { type: String, index: true },
+        status: { type: String, required: true, enum: ['pending', 'accepted', 'declined'], default: 'pending' },
         expiresAt: { type: Date, required: true },
         maxUses: { type: Number, min: 1 },
         usesCount: { type: Number, required: true, default: 0 },

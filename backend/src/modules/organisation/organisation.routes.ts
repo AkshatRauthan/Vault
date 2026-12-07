@@ -5,8 +5,10 @@ import { requireFreshAuth, requireSession } from '@vault/modules/session';
 
 import { OrganisationController } from './organisation.controller';
 import {
+    createDirectInviteBodySchema,
     createInviteBodySchema,
     createOrgBodySchema,
+    invitationIdParamsSchema,
     joinOrgBodySchema,
     orgInviteParamsSchema,
     orgMemberParamsSchema,
@@ -28,6 +30,17 @@ organisationRouter.use(requireSession);
 organisationRouter.get('/', OrganisationController.listMine);
 organisationRouter.post('/', validate({ body: createOrgBodySchema }), OrganisationController.create);
 organisationRouter.post('/join', validate({ body: joinOrgBodySchema }), OrganisationController.joinByCode);
+organisationRouter.get('/invitations', OrganisationController.listIncomingInvitations);
+organisationRouter.post(
+    '/invitations/:inviteId/accept',
+    validate({ params: invitationIdParamsSchema }),
+    OrganisationController.acceptInvitation,
+);
+organisationRouter.post(
+    '/invitations/:inviteId/decline',
+    validate({ params: invitationIdParamsSchema }),
+    OrganisationController.declineInvitation,
+);
 
 organisationRouter.get('/:orgId', validate({ params: orgParamsSchema }), OrganisationController.getDetails);
 organisationRouter.get('/:orgId/activity', validate({ params: orgParamsSchema }), OrganisationController.listActivity);
@@ -60,6 +73,11 @@ organisationRouter.post(
     '/:orgId/invites',
     validate({ params: orgParamsSchema, body: createInviteBodySchema }),
     OrganisationController.createInvite,
+);
+organisationRouter.post(
+    '/:orgId/invites/direct',
+    validate({ params: orgParamsSchema, body: createDirectInviteBodySchema }),
+    OrganisationController.createDirectInvite,
 );
 organisationRouter.delete(
     '/:orgId/invites/:inviteId',

@@ -77,4 +77,88 @@ export const MailService = {
             throw new CustomError('Failed to send verification email', StatusCodes.BAD_GATEWAY);
         }
     },
+
+    async sendOrgInviteEmail(params: {
+        to: string;
+        recipientName: string;
+        orgName: string;
+        orgSlug: string;
+        role: string;
+        invitedByName: string;
+        invitedByTag: string;
+    }): Promise<void> {
+        const transport = getTransporter();
+        const subject = `Invitation to join ${params.orgName} on Vault`;
+        const text = [
+            `Hi ${params.recipientName},`,
+            '',
+            `${params.invitedByName} (@${params.invitedByTag}) invited you to join ${params.orgName} (@${params.orgSlug}) on Vault as ${params.role}.`,
+            '',
+            'Open Organisations in Vault to accept or decline this invitation.',
+        ].join('\n');
+
+        if (!transport) {
+            Logger.info('Organisation invitation email (SMTP not configured; dev preview)', {
+                to: params.to,
+                orgName: params.orgName,
+                role: params.role,
+            });
+            return;
+        }
+
+        try {
+            await transport.sendMail({ from: MailConfig.MAIL_FROM, to: params.to, subject, text });
+            Logger.info('Organisation invitation email sent', { to: params.to, orgSlug: params.orgSlug });
+        } catch (error) {
+            Logger.warn('Failed to send organisation invitation email', {
+                to: params.to,
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
+    },
+
+    async sendOrgHeadJoinNotice(params: {
+        to: string;
+        ownerName: string;
+        orgName: string;
+        memberName: string;
+        memberTag: string;
+        role: string;
+        outcome: 'joined_by_code' | 'accepted_invite' | 'declined_invite';
+    }): Promise<void> {
+        const transport = getTransporter();
+        const actionLine =
+            params.outcome === 'joined_by_code'
+                ? `${params.memberName} (@${params.memberTag}) joined ${params.orgName} as ${params.role} using an invite code.`
+                : params.outcome === 'accepted_invite'
+                  ? `${params.memberName} (@${params.memberTag}) accepted the invitation and joined ${params.orgName} as ${params.role}.`
+                  : `${params.memberName} (@${params.memberTag}) declined the invitation to join ${params.orgName}.`;
+
+        const subject =
+            params.outcome === 'declined_invite'
+                ? `${params.memberName} declined your ${params.orgName} invitation`
+                : `${params.memberName} joined ${params.orgName} on Vault`;
+
+        const text = [`Hi ${params.ownerName},`, '', actionLine].join('\n');
+
+        if (!transport) {
+            Logger.info('Organisation head notice email (SMTP not configured; dev preview)', {
+                to: params.to,
+                outcome: params.outcome,
+                orgName: params.orgName,
+                memberTag: params.memberTag,
+            });
+            return;
+        }
+
+        try {
+            await transport.sendMail({ from: MailConfig.MAIL_FROM, to: params.to, subject, text });
+            Logger.info('Organisation head notice email sent', { to: params.to, outcome: params.outcome });
+        } catch (error) {
+            Logger.warn('Failed to send organisation head notice email', {
+                to: params.to,
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
+    },
 };
