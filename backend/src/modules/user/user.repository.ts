@@ -11,13 +11,13 @@ export const UserRepository = {
         UserModel.findById(userId).exec(),
 
     findByIdWithPassword: (userId: string): Promise<UserDocument | null> =>
-        UserModel.findById(userId).select('+passwordHash').exec(),
+        UserModel.findById(userId).select('+passwordHash +totpSecret').exec(),
 
     findByEmailWithPassword: (email: string): Promise<UserDocument | null> =>
-        UserModel.findOne({ email }).select('+passwordHash').exec(),
+        UserModel.findOne({ email }).select('+passwordHash +totpSecret').exec(),
 
     findByTagWithPassword: (tag: string): Promise<UserDocument | null> =>
-        UserModel.findOne({ tag }).select('+passwordHash').exec(),
+        UserModel.findOne({ tag }).select('+passwordHash +totpSecret').exec(),
 
     tagExists: async (tag: string): Promise<boolean> =>
         (await UserModel.exists({ tag })) !== null,
@@ -47,6 +47,19 @@ export const UserRepository = {
         UserModel.findByIdAndUpdate(
             userId,
             { $unset: { avatarPath: 1, avatarUpdatedAt: 1 } },
+            { new: true },
+        ).exec(),
+
+    setTotpPendingSecret: (userId: string, totpSecret: string): Promise<UserDocument | null> =>
+        UserModel.findByIdAndUpdate(userId, { $set: { totpSecret } }, { new: true }).exec(),
+
+    enableTotp: (userId: string): Promise<UserDocument | null> =>
+        UserModel.findByIdAndUpdate(userId, { $set: { totpEnabled: true } }, { new: true }).exec(),
+
+    disableTotp: (userId: string): Promise<UserDocument | null> =>
+        UserModel.findByIdAndUpdate(
+            userId,
+            { $set: { totpEnabled: false }, $unset: { totpSecret: 1 } },
             { new: true },
         ).exec(),
 };

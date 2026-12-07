@@ -9,6 +9,7 @@ export const CosignRepository = {
         requestedByUserId: string;
         signerUserId: string;
         note?: string;
+        expiresAt?: Date;
     }): Promise<ISignatureRequestDoc> =>
         SignatureRequestModel.create(input).then((doc) => doc.toObject() as unknown as ISignatureRequestDoc),
 
@@ -59,4 +60,13 @@ export const CosignRepository = {
         const res = await SignatureRequestModel.deleteOne({ _id: requestId, status: 'pending' }).exec();
         return res.deletedCount > 0;
     },
+
+    touchReminded: (requestId: string): Promise<ISignatureRequestDoc | null> =>
+        SignatureRequestModel.findByIdAndUpdate(
+            requestId,
+            { $set: { lastRemindedAt: new Date() } },
+            { new: true },
+        )
+            .lean<ISignatureRequestDoc>()
+            .exec(),
 };

@@ -28,6 +28,7 @@ export const loginBodySchema = z.object({
     identifier: z.string().trim().min(1, 'Identifier is required').max(254, 'Identifier is too long'),
     password: existingPasswordSchema,
     remember: z.boolean().default(false),
+    totpCode: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit authenticator code').optional(),
 });
 
 export const reauthBodySchema = z.object({ password: existingPasswordSchema });
@@ -50,9 +51,19 @@ export const verifyEmailOtpBodySchema = z.object({
     otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit verification code'),
 });
 
+export const totpEnableBodySchema = z.object({
+    code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit authenticator code'),
+});
+
+export const totpDisableBodySchema = z.object({
+    password: existingPasswordSchema,
+});
+
 export type LoginBody = z.infer<typeof loginBodySchema>;
 export type ReauthBody = z.infer<typeof reauthBodySchema>;
 export type RegisterBody = z.infer<typeof registerBodySchema>;
 export type ChangePasswordBody = z.infer<typeof changePasswordBodySchema>;
 export type SessionRefParams = z.infer<typeof sessionRefParamsSchema>;
 export type VerifyEmailOtpBody = z.infer<typeof verifyEmailOtpBodySchema>;
+export type TotpEnableBody = z.infer<typeof totpEnableBodySchema>;
+export type TotpDisableBody = z.infer<typeof totpDisableBodySchema>;

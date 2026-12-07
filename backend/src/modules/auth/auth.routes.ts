@@ -4,7 +4,7 @@ import { validate, authRateLimit } from '@shared';
 import { requireSession } from '@vault/modules/session';
 
 import { AuthController } from './auth.controller';
-import { changePasswordBodySchema, loginBodySchema, reauthBodySchema, registerBodySchema, sessionRefParamsSchema, verifyEmailOtpBodySchema } from './auth.schema';
+import { changePasswordBodySchema, loginBodySchema, reauthBodySchema, registerBodySchema, sessionRefParamsSchema, totpDisableBodySchema, totpEnableBodySchema, verifyEmailOtpBodySchema } from './auth.schema';
 
 export const authRouter: Router = Router();
 
@@ -82,3 +82,7 @@ authRouter.post(
     validate({ body: verifyEmailOtpBodySchema }),
     AuthController.confirmVerificationOtp,
 );
+
+authRouter.post('/totp/setup', authRateLimit, AuthController.setupTotp);
+authRouter.post('/totp/enable', authRateLimit, validate({ body: totpEnableBodySchema }), AuthController.enableTotp);
+authRouter.post('/totp/disable', authRateLimit, validate({ body: totpDisableBodySchema }), AuthController.disableTotp);

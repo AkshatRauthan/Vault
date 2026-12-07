@@ -161,4 +161,37 @@ export const MailService = {
             });
         }
     },
+
+    async sendCosignReminderEmail(params: {
+        to: string;
+        signerName: string;
+        requesterName: string;
+        documentName: string;
+        note?: string;
+        expiresAt?: Date;
+    }): Promise<void> {
+        const transport = getTransporter();
+        const subject = `Reminder: co-sign "${params.documentName}" on Vault`;
+        const deadlineLine = params.expiresAt ? `\nSigning deadline: ${params.expiresAt.toDateString()}` : '';
+        const noteLine = params.note ? `\nNote from ${params.requesterName}: "${params.note}"` : '';
+        const text = `Hi ${params.signerName},\n\n${params.requesterName} sent a reminder requesting your co-signature on "${params.documentName}".${deadlineLine}${noteLine}\n\nOpen your Co-Sign Inbox in Vault to review and sign.\n\n— Vault`;
+
+        if (!transport) {
+            Logger.info('Co-sign reminder email (SMTP not configured; dev preview)', {
+                to: params.to,
+                documentName: params.documentName,
+            });
+            return;
+        }
+
+        try {
+            await transport.sendMail({ from: MailConfig.MAIL_FROM, to: params.to, subject, text });
+            Logger.info('Co-sign reminder email sent', { to: params.to, documentName: params.documentName });
+        } catch (error) {
+            Logger.warn('Failed to send co-sign reminder email', {
+                to: params.to,
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
+    },
 };

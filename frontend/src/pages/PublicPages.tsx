@@ -410,6 +410,8 @@ export function LoginPage() {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(false);
+  const [totpRequired, setTotpRequired] = useState(false);
+  const [totpCode, setTotpCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -422,10 +424,15 @@ export function LoginPage() {
     setBusy(true);
     setError('');
     try {
-      await signIn(identifier.trim(), password, remember);
+      await signIn(identifier.trim(), password, remember, totpRequired ? totpCode.trim() : undefined);
       navigate(destination, { replace: true });
-    } catch (cause) {
-      setError(errorMessage(cause, 'Unable to sign in.'));
+    } catch (cause: any) {
+      if (cause?.status === 403 && /two-factor/i.test(String(cause?.message || ''))) {
+        setTotpRequired(true);
+        setError('Enter the 6-digit code from your authenticator app.');
+      } else {
+        setError(errorMessage(cause, 'Unable to sign in.'));
+      }
     } finally {
       setBusy(false);
     }
@@ -472,6 +479,19 @@ export function LoginPage() {
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Your password"
             />
+            {totpRequired ? (
+              <Field
+                label="Authenticator code (2FA)"
+                name="totpCode"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                required
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="123456"
+              />
+            ) : null}
             <label className="checkbox-row">
               <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
               <span>Keep me signed in (28 days)</span>

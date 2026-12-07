@@ -52,4 +52,10 @@ export const CosignController: Record<string, RequestHandler> = {
         await CosignService.cancelRequest(requestId, currentSession(req).data.userId);
         res.status(StatusCodes.NO_CONTENT).end();
     }),
+
+    remindRequest: handle(async (req, res) => {
+        const { requestId } = req.params as unknown as CosignRequestParams;
+        const request = await CosignService.remindRequest(requestId, currentSession(req).data.userId);
+        res.status(StatusCodes.OK).json({ request });
+    }),
 };

@@ -6,6 +6,7 @@ export const createSignatureRequestBodySchema = z.object({
     /** Target org member's userId, @tag, or email. */
     identifier: z.string().trim().min(1, 'Signer identifier is required').max(254, 'Identifier is too long'),
     note: z.string().trim().max(240, 'Note must be 240 characters or fewer').optional(),
+    expiresAt: z.coerce.date().optional(),
 });
 
 export const cosignRequestParamsSchema = z.object({

@@ -23,6 +23,8 @@ export interface ISignatureRequestView {
     keyVersion?: number;
     signedAt?: Date;
     declinedAt?: Date;
+    expiresAt?: Date;
+    lastRemindedAt?: Date;
     createdAt: Date;
 }
 

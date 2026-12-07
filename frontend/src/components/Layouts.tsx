@@ -15,6 +15,7 @@ import {
   Menu,
   PenTool,
   RefreshCw,
+  Search,
   Settings2,
   ShieldCheck,
   UserRound,
@@ -24,6 +25,7 @@ import { useAuth } from '../auth/AuthContext';
 import { useWorkspace } from '../workspace/WorkspaceContext';
 import { useTheme } from '../theme/ThemeContext';
 import { Avatar, Button, Notice, Select } from './UI';
+import { CommandPalette } from './CommandPalette';
 import { ThemeToggle } from './ThemeToggle';
 import { errorMessage } from '../lib/format';
 import { api } from '../lib/api';
@@ -398,8 +400,20 @@ export function AppShell() {
   const [logoutError, setLogoutError] = useState('');
   const [pendingCosignCount, setPendingCosignCount] = useState(0);
   const [hasActiveKey, setHasActiveKey] = useState<boolean | null>(null);
+  const [cmdkOpen, setCmdkOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdkOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -512,6 +526,16 @@ export function AppShell() {
           </div>
 
           <div className="unified-header-actions">
+            <button
+              type="button"
+              className="cmdk-trigger desktop-only-action"
+              onClick={() => setCmdkOpen(true)}
+              title="Quick jump (Ctrl+K / Cmd+K)"
+              aria-label="Quick navigation"
+            >
+              <Search size={14} />
+              <kbd>⌘K</kbd>
+            </button>
             {!isDashboard ? (
               <>
                 <Link to="/verify" className="button button-secondary button-small desktop-only-action">
@@ -615,6 +639,7 @@ export function AppShell() {
       </main>
 
       <UnifiedFooter expanded={false} />
+      <CommandPalette open={cmdkOpen} onClose={() => setCmdkOpen(false)} />
     </div>
   );
 }

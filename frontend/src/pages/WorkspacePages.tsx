@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { useWorkspace } from '../workspace/WorkspaceContext';
-import { api, type ActiveSession, type DocumentVersion, type KeyVersion, type OrgMember, type ProofBundle, type SignatureRequest, type VaultDocument } from '../lib/api';
+import { api, type ActiveSession, type DocumentVersion, type KeyVersion, type OrgMember, type ProofBundle, type SignatureRequest, type VaultDocument, type VerificationEvent } from '../lib/api';
 import { browserLabel, errorMessage, formatBytes, formatDate, shortId, titleCase } from '../lib/format';
 import { Avatar, Button, CopyButton, EmptyState, Field, LabelChipInput, Modal, Notice, PageHeading, Select, Spinner, Status } from '../components/UI';
 import { SettingsSubNav } from '../components/Layouts';
@@ -672,6 +672,9 @@ export function UploadPage() {
   const [selectedDocId, setSelectedDocId] = useState(initialDocId);
   const [selectedKeyId, setSelectedKeyId] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [batchItems, setBatchItems] = useState<
+    { id: string; file: File; name: string; status: 'pending' | 'signing' | 'done' | 'error'; error?: string; documentId?: string; versionId?: string }[]
+  >([]);
   const [dragging, setDragging] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [labels, setLabels] = useState<string[]>([]);
@@ -698,23 +701,39 @@ export function UploadPage() {
   const maxUploadBytes = Number(import.meta.env.VITE_MAX_UPLOAD_BYTES || 50_000_000);
   const sizeLimitMb = Math.round(maxUploadBytes / 1_000_000);
 
-  function chooseFile(next: File | null) {
+  function chooseFiles(fileList: FileList | File[] | null) {
     setError('');
     setRejection(null);
-    if (!next) {
+    const list = fileList ? Array.from(fileList) : [];
+    if (list.length === 0) {
       setFile(null);
+      setBatchItems([]);
       return;
     }
-    if (next.type !== 'application/pdf' && !next.name.toLowerCase().endsWith('.pdf')) {
-      setFile(null);
-      setError('Vault accepts PDF files only.');
+    const invalid = list.find((f) => f.type !== 'application/pdf' && !f.name.toLowerCase().endsWith('.pdf'));
+    if (invalid) {
+      setError(`Vault accepts PDF files only (${invalid.name}).`);
       return;
     }
-    if (next.size > maxUploadBytes) {
-      setFile(null);
-      setError(`This file exceeds the current ${sizeLimitMb} MB upload setting.`);
+    const oversized = list.find((f) => f.size > maxUploadBytes);
+    if (oversized) {
+      setError(`${oversized.name} exceeds the ${sizeLimitMb} MB upload limit.`);
       return;
     }
+    if (list.length > 1 && mode === 'new') {
+      setFile(null);
+      setBatchItems(
+        list.map((f, idx) => ({
+          id: `${idx}-${f.name}`,
+          file: f,
+          name: f.name.replace(/\.pdf$/i, ''),
+          status: 'pending',
+        })),
+      );
+      return;
+    }
+    const next = list[0];
+    setBatchItems([]);
     setFile(next);
     if (mode === 'new' && !displayName.trim()) {
       setDisplayName(next.name.replace(/\.pdf$/i, ''));
@@ -725,6 +744,58 @@ export function UploadPage() {
     event.preventDefault();
     setError('');
     setRejection(null);
+
+    if (batchItems.length > 1 && mode === 'new') {
+      const action = async () => {
+        let okCount = 0;
+        for (const item of batchItems) {
+          if (item.status === 'done') {
+            okCount++;
+            continue;
+          }
+          setBatchItems((prev) => prev.map((b) => (b.id === item.id ? { ...b, status: 'signing', error: undefined } : b)));
+          try {
+            const form = new FormData();
+            form.append('file', item.file);
+            form.append('displayName', item.name.trim() || item.file.name.replace(/\.pdf$/i, ''));
+            if (activeOrgId) form.append('orgId', activeOrgId);
+            if (labels.length > 0) form.append('labels', JSON.stringify(labels));
+            if (selectedKeyId) form.append('keyId', selectedKeyId);
+            const result = await api.documents.upload(form);
+            if (result?.accepted === false) {
+              setBatchItems((prev) =>
+                prev.map((b) => (b.id === item.id ? { ...b, status: 'error', error: result.reason || 'Rejected' } : b)),
+              );
+            } else {
+              okCount++;
+              setBatchItems((prev) =>
+                prev.map((b) =>
+                  b.id === item.id
+                    ? { ...b, status: 'done', documentId: result.document.documentId, versionId: result.version.versionId }
+                    : b,
+                ),
+              );
+            }
+          } catch (cause) {
+            setBatchItems((prev) =>
+              prev.map((b) => (b.id === item.id ? { ...b, status: 'error', error: errorMessage(cause, 'Failed') } : b)),
+            );
+          }
+        }
+        if (okCount > 0) notify(`Signed ${okCount} PDF${okCount === 1 ? '' : 's'}`, 'success');
+      };
+
+      setBusy(true);
+      try {
+        await fresh.run(action);
+      } catch (cause) {
+        setError(errorMessage(cause, 'Batch signing failed.'));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     if (!file) {
       setError('Choose a PDF to continue.');
       return;
@@ -820,7 +891,7 @@ export function UploadPage() {
             </button>
           </div>
 
-          {mode === 'new' ? (
+          {mode === 'new' && batchItems.length === 0 ? (
             <Field
               label="Document name"
               value={displayName}
@@ -830,7 +901,7 @@ export function UploadPage() {
               placeholder="e.g. Service agreement"
               hint="This name identifies the document in your Vault library."
             />
-          ) : (
+          ) : mode === 'version' ? (
             <div className="field">
               <label htmlFor="existing-document-select">Target document</label>
               <Select
@@ -848,12 +919,12 @@ export function UploadPage() {
                 Appends an immutable new version to this document's history.
               </small>
             </div>
-          )}
+          ) : null}
 
           <div className="field">
-            <label htmlFor="pdf-file">PDF file</label>
+            <label htmlFor="pdf-file">PDF file{mode === 'new' ? 's (drop 1 or multiple for batch signing)' : ''}</label>
             <label
-              className={`drop-zone ${file ? 'has-file' : ''} ${dragging ? 'is-dragging' : ''}`}
+              className={`drop-zone ${file || batchItems.length > 0 ? 'has-file' : ''} ${dragging ? 'is-dragging' : ''}`}
               htmlFor="pdf-file"
               onDragOver={(event) => {
                 event.preventDefault();
@@ -863,24 +934,72 @@ export function UploadPage() {
               onDrop={(event) => {
                 event.preventDefault();
                 setDragging(false);
-                chooseFile(event.dataTransfer.files?.[0] || null);
+                chooseFiles(event.dataTransfer.files);
               }}
             >
               <UploadCloud size={25} />
-              <strong>{file ? file.name : 'Choose a PDF to sign'}</strong>
+              <strong>
+                {batchItems.length > 1
+                  ? `${batchItems.length} PDFs queued for batch signing`
+                  : file
+                    ? file.name
+                    : mode === 'new'
+                      ? 'Choose one or more PDFs to sign'
+                      : 'Choose a PDF to sign'}
+              </strong>
               <span>
-                {file
-                  ? `${formatBytes(file.size)} · ready to upload`
-                  : `Drop a PDF here or browse · up to ${sizeLimitMb} MB`}
+                {batchItems.length > 1
+                  ? 'Review document names below and click Sign PDFs'
+                  : file
+                    ? `${formatBytes(file.size)} · ready to upload`
+                    : `Drop PDFs here or browse · up to ${sizeLimitMb} MB each`}
               </span>
               <input
                 id="pdf-file"
                 type="file"
+                multiple={mode === 'new'}
                 accept="application/pdf,.pdf"
-                onChange={(e) => chooseFile(e.target.files?.[0] || null)}
+                onChange={(e) => chooseFiles(e.target.files)}
               />
             </label>
           </div>
+
+          {batchItems.length > 1 ? (
+            <div className="batch-queue">
+              {batchItems.map((item) => (
+                <div className="batch-queue-row" key={item.id}>
+                  <input
+                    value={item.name}
+                    disabled={busy || item.status === 'done'}
+                    onChange={(e) =>
+                      setBatchItems((prev) => prev.map((b) => (b.id === item.id ? { ...b, name: e.target.value } : b)))
+                    }
+                    aria-label={`Document name for ${item.file.name}`}
+                  />
+                  <div className="batch-queue-meta">
+                    <Status state={item.status === 'done' ? 'ok' : item.status === 'error' ? 'danger' : item.status === 'signing' ? 'warning' : 'neutral'}>
+                      {item.status === 'done' ? 'Signed' : item.status === 'error' ? 'Failed' : item.status === 'signing' ? 'Signing…' : 'Queued'}
+                    </Status>
+                    {item.status === 'done' && item.documentId && item.versionId ? (
+                      <>
+                        <CopyButton
+                          value={`${window.location.origin}/verify/${item.documentId}/${item.versionId}`}
+                          label="Copy verify link"
+                          toastMessage="Verify link copied"
+                        />
+                        <Link
+                          to={`/app/documents/${item.documentId}/versions/${item.versionId}`}
+                          className="button button-quiet button-small"
+                        >
+                          Open
+                        </Link>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
 
           <LabelChipInput labels={labels} onChange={setLabels} />
 
@@ -942,9 +1061,9 @@ export function UploadPage() {
             type="submit"
             block
             loading={busy}
-            disabled={!file || (mode === 'new' ? !displayName.trim() : !selectedDocId)}
+            disabled={batchItems.length > 1 ? false : !file || (mode === 'new' ? !displayName.trim() : !selectedDocId)}
           >
-            Sign PDF <ArrowRight size={16} />
+            {batchItems.length > 1 ? `Sign ${batchItems.length} PDFs` : 'Sign PDF'} <ArrowRight size={16} />
           </Button>
           <p className="form-footnote">
             Signing requires a recent password confirmation. If your session is older than 15 minutes, Vault will ask
@@ -1281,7 +1400,10 @@ export function VersionDetailPage() {
   const [orgMembers, setOrgMembers] = useState<OrgMember[]>([]);
   const [cosignIdentifier, setCosignIdentifier] = useState('');
   const [cosignNote, setCosignNote] = useState('');
+  const [cosignDeadline, setCosignDeadline] = useState('');
   const [cosignBusy, setCosignBusy] = useState(false);
+  const [remindingId, setRemindingId] = useState('');
+  const [verificationEvents, setVerificationEvents] = useState<VerificationEvent[]>([]);
   const { user } = useAuth();
   const navigate = useNavigate();
   const fresh = useFreshAuth();
@@ -1314,11 +1436,16 @@ export function VersionDetailPage() {
   useEffect(() => {
     let live = true;
     setBusy(true);
-    Promise.all([api.documents.versions(documentId), api.documents.proof(documentId, versionId)])
-      .then(async ([v, p]) => {
+    Promise.all([
+      api.documents.versions(documentId),
+      api.documents.proof(documentId, versionId),
+      api.documents.verifications(documentId, versionId).catch(() => ({ events: [] })),
+    ])
+      .then(async ([v, p, verRes]) => {
         if (!live) return;
         setVersions(v.versions);
         setProof(p);
+        setVerificationEvents(verRes.events || []);
         const found = v.versions.find((item) => item.versionId === versionId);
         if (found?.orgId) {
           const [reqs, orgDetails] = await Promise.all([
@@ -1408,15 +1535,30 @@ export function VersionDetailPage() {
         versionId,
         identifier: cosignIdentifier.trim(),
         ...(cosignNote.trim() ? { note: cosignNote.trim() } : {}),
+        ...(cosignDeadline ? { expiresAt: new Date(`${cosignDeadline}T23:59:59`).toISOString() } : {}),
       });
       setCosignRequests((prev) => [...prev, res.request]);
       setCosignIdentifier('');
       setCosignNote('');
+      setCosignDeadline('');
       notify('Co-signature request sent', 'success');
     } catch (cause) {
       notify(errorMessage(cause, 'Could not send co-signature request.'), 'error');
     } finally {
       setCosignBusy(false);
+    }
+  }
+
+  async function remindCosignRequest(requestId: string) {
+    setRemindingId(requestId);
+    try {
+      const res = await api.cosign.remindRequest(requestId);
+      setCosignRequests((prev) => prev.map((r) => (r.requestId === requestId ? res.request : r)));
+      notify('Reminder sent', 'success');
+    } catch (cause) {
+      notify(errorMessage(cause, 'Could not send reminder.'), 'error');
+    } finally {
+      setRemindingId('');
     }
   }
 
@@ -1470,34 +1612,46 @@ export function VersionDetailPage() {
       <div className="back-link-row">
         <Link to={`/app/documents/${documentId}`}>← Version history</Link>
       </div>
-      <PageHeading
-        eyebrow="SIGNED VERSION"
-        title={`Version ${version?.versionNumber ?? ''}`}
-        description="The file fingerprint and proof are specific to this version."
-        action={
-          <>
-            {proof ? (
-              <Button variant="secondary" onClick={downloadProofJson}>
-                <ArrowDownToLine size={16} /> Proof JSON
-              </Button>
-            ) : null}
-            <Button onClick={download} loading={downloadBusy} disabled={!version?.storageAvailable}>
-              <ArrowDownToLine size={16} /> Download PDF
+      <section className="workspace-hero-card">
+        <div className="workspace-hero-left">
+          <div className="doc-hero-icon">
+            <FileText size={24} />
+          </div>
+          <div className="workspace-hero-copy">
+            <div className="workspace-hero-badges">
+              <span className="eyebrow">VERSION {version?.versionNumber ?? ''}</span>
+              {version?.storageAvailable ? (
+                <Status state="ok">Original PDF stored</Status>
+              ) : version ? (
+                <Status state="warning">Original unavailable</Status>
+              ) : null}
+            </div>
+            <h1>Version {version?.versionNumber ?? ''}</h1>
+            <p>The file fingerprint, cryptographic proof, and co-signatures are bound specifically to this version.</p>
+          </div>
+        </div>
+        <div className="workspace-hero-actions">
+          {proof ? (
+            <Button variant="secondary" onClick={downloadProofJson}>
+              <ArrowDownToLine size={15} /> Proof JSON
             </Button>
-            {version ? (
-              <Button
-                variant="danger"
-                onClick={() => {
-                  setDeleteError('');
-                  setDeleteOpen(true);
-                }}
-              >
-                <Trash2 size={16} /> Delete version
-              </Button>
-            ) : null}
-          </>
-        }
-      />
+          ) : null}
+          <Button onClick={download} loading={downloadBusy} disabled={!version?.storageAvailable}>
+            <ArrowDownToLine size={15} /> Download PDF
+          </Button>
+          {version ? (
+            <Button
+              variant="danger"
+              onClick={() => {
+                setDeleteError('');
+                setDeleteOpen(true);
+              }}
+            >
+              <Trash2 size={15} /> Delete version
+            </Button>
+          ) : null}
+        </div>
+      </section>
       {error ? <Notice kind="error">{error}</Notice> : null}
       {justUploaded ? (
         <Notice kind="success">
@@ -1593,6 +1747,45 @@ export function VersionDetailPage() {
               label="Labels"
               hint="Press Enter or comma to add up to 10 labels. Click Save labels when finished."
             />
+          </section>
+
+          <section className="proof-section">
+            <div className="section-title-row">
+              <div>
+                <div className="eyebrow">VERIFICATION ACTIVITY</div>
+                <h2>Recent checks</h2>
+                <p>Recorded whenever anyone verifies this version via link, ID, or embedded PDF.</p>
+              </div>
+              <span className="list-count">
+                {verificationEvents.length} {verificationEvents.length === 1 ? 'check' : 'checks'}
+              </span>
+            </div>
+            {verificationEvents.length ? (
+              <div className="document-list">
+                {verificationEvents.slice(0, 10).map((evt) => (
+                  <div className="document-row" key={evt.eventId}>
+                    <div className="document-row-link" style={{ cursor: 'default' }}>
+                      <div className="document-row-icon">
+                        <ShieldCheck size={17} />
+                      </div>
+                      <div className="document-row-main">
+                        <strong>{evt.mode === 'embedded' ? 'Embedded PDF check' : 'Verification link / ID check'}</strong>
+                        <span>{formatDate(evt.checkedAt, true)}</span>
+                      </div>
+                    </div>
+                    <div className="document-row-actions">
+                      <Status state={evt.outcome === 'verified' ? 'ok' : evt.outcome === 'modified' ? 'warning' : 'danger'}>
+                        {titleCase(evt.outcome)}
+                      </Status>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--mut)' }}>
+                No verification checks recorded for this version yet.
+              </p>
+            )}
           </section>
 
           <section className="proof-section">
@@ -1709,6 +1902,14 @@ export function VersionDetailPage() {
                     onChange={(e) => setCosignNote(e.target.value)}
                     maxLength={240}
                   />
+                  <input
+                    type="date"
+                    aria-label="Signing deadline (optional)"
+                    title="Optional signing deadline"
+                    value={cosignDeadline}
+                    onChange={(e) => setCosignDeadline(e.target.value)}
+                    style={{ minWidth: '9.5rem' }}
+                  />
                   <Button type="submit" size="small" loading={cosignBusy} disabled={!cosignIdentifier.trim()}>
                     Request co-signature
                   </Button>
@@ -1728,6 +1929,7 @@ export function VersionDetailPage() {
                             {req.status === 'signed' && req.signedAt
                               ? `Co-signed ${formatDate(req.signedAt, true)}`
                               : req.note || `Requested ${formatDate(req.createdAt, true)}`}
+                            {req.expiresAt && req.status === 'pending' ? ` · Due ${formatDate(req.expiresAt)}` : ''}
                           </span>
                         </div>
                       </div>
@@ -1736,15 +1938,25 @@ export function VersionDetailPage() {
                           {req.status}
                         </Status>
                         {req.status === 'pending' ? (
-                          <button
-                            type="button"
-                            className="icon-button"
-                            onClick={() => void cancelCosignRequest(req.requestId)}
-                            aria-label={`Cancel request for ${req.signerName}`}
-                            title="Cancel request"
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                          <>
+                            <Button
+                              variant="quiet"
+                              size="small"
+                              loading={remindingId === req.requestId}
+                              onClick={() => void remindCosignRequest(req.requestId)}
+                            >
+                              Remind
+                            </Button>
+                            <button
+                              type="button"
+                              className="icon-button"
+                              onClick={() => void cancelCosignRequest(req.requestId)}
+                              aria-label={`Cancel request for ${req.signerName}`}
+                              title="Cancel request"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </>
                         ) : null}
                       </div>
                     </div>
@@ -2231,7 +2443,60 @@ export function ProfilePage() {
   const [pwError, setPwError] = useState('');
   const [pwSuccess, setPwSuccess] = useState('');
   const [showConfirm, setShowConfirm] = useState(false);
+
+  const [totpSetup, setTotpSetup] = useState<{ secret: string; otpauthUri: string } | null>(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [totpDisablePw, setTotpDisablePw] = useState('');
+  const [totpBusy, setTotpBusy] = useState(false);
+  const [totpError, setTotpError] = useState('');
   const { notify } = useToast();
+
+  async function startTotpSetup() {
+    setTotpBusy(true);
+    setTotpError('');
+    try {
+      const res = await api.auth.setupTotp();
+      setTotpSetup(res);
+      setTotpCode('');
+    } catch (cause) {
+      setTotpError(errorMessage(cause, 'Could not start 2FA setup.'));
+    } finally {
+      setTotpBusy(false);
+    }
+  }
+
+  async function confirmTotpEnable(event: React.FormEvent) {
+    event.preventDefault();
+    setTotpBusy(true);
+    setTotpError('');
+    try {
+      const res = await api.auth.enableTotp(totpCode.trim());
+      updateUser(res.user);
+      setTotpSetup(null);
+      setTotpCode('');
+      notify('Two-factor authentication enabled', 'success');
+    } catch (cause) {
+      setTotpError(errorMessage(cause, 'Invalid authenticator code.'));
+    } finally {
+      setTotpBusy(false);
+    }
+  }
+
+  async function handleDisableTotp(event: React.FormEvent) {
+    event.preventDefault();
+    setTotpBusy(true);
+    setTotpError('');
+    try {
+      const res = await api.auth.disableTotp(totpDisablePw);
+      updateUser(res.user);
+      setTotpDisablePw('');
+      notify('Two-factor authentication disabled', 'success');
+    } catch (cause) {
+      setTotpError(errorMessage(cause, 'Could not disable 2FA.'));
+    } finally {
+      setTotpBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (resendSecondsLeft <= 0 && expiresSecondsLeft <= 0) return;
@@ -2560,6 +2825,79 @@ export function ProfilePage() {
                 </Button>
               </div>
             </form>
+          </div>
+        </section>
+
+        <section className="profile-section-row">
+          <div className="profile-section-meta">
+            <div className="eyebrow">TWO-FACTOR AUTHENTICATION</div>
+            <h2>Authenticator app (TOTP)</h2>
+            <p>Require a 6-digit code from Google Authenticator, 1Password, or Authy when signing in.</p>
+          </div>
+          <div className="settings-panel">
+            {user?.totpEnabled ? (
+              <form className="form-stack" onSubmit={handleDisableTotp}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <Status state="ok">2FA enabled</Status>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--mut)' }}>Protected with authenticator app</span>
+                </div>
+                <Field
+                  label="Confirm password to disable 2FA"
+                  type="password"
+                  value={totpDisablePw}
+                  onChange={(e) => setTotpDisablePw(e.target.value)}
+                  required
+                />
+                {totpError ? <Notice kind="error">{totpError}</Notice> : null}
+                <div>
+                  <Button type="submit" variant="danger" loading={totpBusy} disabled={!totpDisablePw}>
+                    Disable 2FA
+                  </Button>
+                </div>
+              </form>
+            ) : totpSetup ? (
+              <form className="form-stack" onSubmit={confirmTotpEnable}>
+                <div className="totp-setup-box">
+                  <span>1. Add this setup key to your authenticator app:</span>
+                  <div className="totp-secret-row">
+                    <code>{totpSetup.secret}</code>
+                    <CopyButton value={totpSetup.secret} label="Copy setup key" toastMessage="Setup key copied" />
+                  </div>
+                  <a href={totpSetup.otpauthUri} className="inline-action">
+                    Open in authenticator app →
+                  </a>
+                </div>
+                <Field
+                  label="2. Enter 6-digit verification code"
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="123456"
+                  maxLength={6}
+                  required
+                />
+                {totpError ? <Notice kind="error">{totpError}</Notice> : null}
+                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                  <Button type="submit" loading={totpBusy} disabled={totpCode.trim().length !== 6}>
+                    Enable 2FA
+                  </Button>
+                  <Button variant="quiet" onClick={() => setTotpSetup(null)} disabled={totpBusy}>
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <div className="form-stack">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <Status state="neutral">Not enabled</Status>
+                  <Button variant="secondary" size="small" onClick={() => void startTotpSetup()} loading={totpBusy}>
+                    Set up authenticator
+                  </Button>
+                </div>
+                {totpError ? <Notice kind="error">{totpError}</Notice> : null}
+              </div>
+            )}
           </div>
         </section>
 

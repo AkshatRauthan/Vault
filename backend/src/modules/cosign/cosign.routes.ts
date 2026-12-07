@@ -42,3 +42,8 @@ cosignRouter.delete(
     validate({ params: cosignRequestParamsSchema }),
     CosignController.cancelRequest,
 );
+cosignRouter.post(
+    '/requests/:requestId/remind',
+    validate({ params: cosignRequestParamsSchema }),
+    CosignController.remindRequest,
+);

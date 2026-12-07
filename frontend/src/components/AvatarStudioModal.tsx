@@ -4,22 +4,41 @@ import {
   adventurer,
   avataaars,
   bottts,
+  identicon,
   lorelei,
   micah,
   notionists,
+  rings,
+  shapes,
 } from '@dicebear/collection';
 import { Dices, ImagePlus, RotateCcw, Sparkles, UploadCloud } from 'lucide-react';
 import { Button, Modal, Notice, Select } from './UI';
 
-type StyleKey = 'avataaars' | 'adventurer' | 'lorelei' | 'notionists' | 'micah' | 'bottts';
+type StyleKey =
+  | 'avataaars'
+  | 'adventurer'
+  | 'lorelei'
+  | 'notionists'
+  | 'micah'
+  | 'bottts'
+  | 'shapes'
+  | 'rings'
+  | 'identicon';
 
-const STYLES: { key: StyleKey; label: string; style: any }[] = [
+const USER_STYLES: { key: StyleKey; label: string; style: any }[] = [
   { key: 'avataaars', label: 'Classic Character', style: avataaars },
   { key: 'adventurer', label: 'Adventurer', style: adventurer },
   { key: 'lorelei', label: 'Illustrated', style: lorelei },
   { key: 'notionists', label: 'Sketch', style: notionists },
   { key: 'micah', label: 'Minimal Portrait', style: micah },
   { key: 'bottts', label: 'Robots', style: bottts },
+];
+
+const ORG_STYLES: { key: StyleKey; label: string; style: any }[] = [
+  { key: 'shapes', label: 'Geometric Shapes', style: shapes },
+  { key: 'rings', label: 'Concentric Rings', style: rings },
+  { key: 'identicon', label: 'Identicon Grid', style: identicon },
+  { key: 'bottts', label: 'Tech Emblem', style: bottts },
 ];
 
 const BG_COLORS = [
@@ -40,21 +59,24 @@ const PRESET_SEEDS = ['Felix', 'Aneka', 'Zoe', 'Leo', 'Maya', 'Atlas', 'Nova', '
 
 export function AvatarStudioModal({
   userName,
+  mode = 'user',
   busy,
   error,
   onClose,
   onSave,
 }: {
   userName: string;
+  mode?: 'user' | 'organisation';
   busy: boolean;
   error?: string;
   onClose: () => void;
   onSave: (file: File) => Promise<void>;
 }) {
+  const stylesList = mode === 'organisation' ? ORG_STYLES : USER_STYLES;
   const [tab, setTab] = useState<'character' | 'upload'>('character');
 
-  // Character builder state
-  const [styleKey, setStyleKey] = useState<StyleKey>('avataaars');
+  // Character / logo builder state
+  const [styleKey, setStyleKey] = useState<StyleKey>(mode === 'organisation' ? 'shapes' : 'avataaars');
   const [seed, setSeed] = useState(userName || 'Vault');
   const [bgColor, setBgColor] = useState('b6e3f4');
 
@@ -85,7 +107,10 @@ export function AvatarStudioModal({
     };
   }, [imageUrl]);
 
-  const activeStyle = useMemo(() => STYLES.find((s) => s.key === styleKey)?.style || avataaars, [styleKey]);
+  const activeStyle = useMemo(
+    () => stylesList.find((s) => s.key === styleKey)?.style || stylesList[0].style,
+    [stylesList, styleKey],
+  );
 
   const characterDataUri = useMemo(() => {
     const baseOpts: Record<string, unknown> = {
@@ -230,7 +255,7 @@ export function AvatarStudioModal({
 
   return (
     <Modal
-      title="Customize avatar"
+      title={mode === 'organisation' ? 'Customize organisation logo' : 'Customize avatar'}
       size="wide"
       onClose={() => !busy && onClose()}
       footer={
@@ -347,7 +372,7 @@ export function AvatarStudioModal({
                       size="small"
                       value={styleKey}
                       onChange={(v) => setStyleKey(v as StyleKey)}
-                      options={STYLES.map((s) => ({ value: s.key, label: s.label }))}
+                      options={stylesList.map((s) => ({ value: s.key, label: s.label }))}
                     />
                   </div>
                   <div className="field">

@@ -34,6 +34,12 @@ documentRouter.get(
     DocumentController.download
 );
 
+documentRouter.get(
+    '/:documentId/versions/:versionId/verifications',
+    requireSession,
+    DocumentController.listVerifications
+);
+
 documentRouter.patch(
     '/:documentId/versions/:versionId/labels',
     requireSession,

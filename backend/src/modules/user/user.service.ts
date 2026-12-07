@@ -15,12 +15,20 @@ const toPublicUser = (doc: UserDocument): IPublicUser => ({
     tag: doc.tag,
     name: doc.name,
     isVerified: doc.isVerified,
+    totpEnabled: Boolean(doc.totpEnabled),
     ...(doc.avatarPath ? { avatarUrl: buildAvatarUrl(doc) } : {}),
     createdAt: doc.createdAt,
 });
 
 const toCredentials = (doc: UserDocument | null): IUserCredentials | null =>
-    doc ? { user: toPublicUser(doc), passwordHash: doc.passwordHash } : null;
+    doc
+        ? {
+              user: toPublicUser(doc),
+              passwordHash: doc.passwordHash,
+              totpEnabled: Boolean(doc.totpEnabled),
+              totpSecret: doc.totpSecret,
+          }
+        : null;
 
 const isDuplicateKeyError = (err: unknown): err is { code: number; keyPattern?: Record<string, number> } =>
     typeof err === 'object' && err !== null && (err as { code?: number }).code === MONGO_DUPLICATE_KEY_CODE;
@@ -86,6 +94,23 @@ export const UsersService = {
 
     async markEmailVerified(userId: string): Promise<IPublicUser> {
         const doc = await UserRepository.markEmailVerified(userId);
+        if (!doc) throw new CustomError('User not found', StatusCodes.NOT_FOUND);
+        return toPublicUser(doc);
+    },
+
+    async setTotpPendingSecret(userId: string, secret: string): Promise<void> {
+        const doc = await UserRepository.setTotpPendingSecret(userId, secret);
+        if (!doc) throw new CustomError('User not found', StatusCodes.NOT_FOUND);
+    },
+
+    async enableTotp(userId: string): Promise<IPublicUser> {
+        const doc = await UserRepository.enableTotp(userId);
+        if (!doc) throw new CustomError('User not found', StatusCodes.NOT_FOUND);
+        return toPublicUser(doc);
+    },
+
+    async disableTotp(userId: string): Promise<IPublicUser> {
+        const doc = await UserRepository.disableTotp(userId);
         if (!doc) throw new CustomError('User not found', StatusCodes.NOT_FOUND);
         return toPublicUser(doc);
     },

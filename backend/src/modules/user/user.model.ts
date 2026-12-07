@@ -12,6 +12,8 @@ export interface IUser {
     /** Optional so OAuth-only users (Google, later) can exist without a password. */
     passwordHash?: string;
     isVerified: boolean;
+    totpEnabled?: boolean;
+    totpSecret?: string;
     avatarPath?: string;
     avatarUpdatedAt?: Date;
     createdAt: Date;
@@ -55,6 +57,10 @@ const userSchema = new Schema<IUser>(
         passwordHash: { type: String, select: false },
 
         isVerified: { type: Boolean, default: false },
+
+        totpEnabled: { type: Boolean, default: false },
+
+        totpSecret: { type: String, select: false },
 
         avatarPath: { type: String },
 

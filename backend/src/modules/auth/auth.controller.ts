@@ -3,7 +3,7 @@ import { Request, RequestHandler, Response } from 'express';
 
 import { AuthService } from './auth.service';
 import { handle, getClientContext } from '@shared';
-import { ChangePasswordBody, LoginBody, ReauthBody, RegisterBody, SessionRefParams, VerifyEmailOtpBody } from './auth.schema';
+import { ChangePasswordBody, LoginBody, ReauthBody, RegisterBody, SessionRefParams, TotpDisableBody, TotpEnableBody, VerifyEmailOtpBody } from './auth.schema';
 import { clearSessionCookie, CsrfService, ISessionContext, setSessionCookie } from '@vault/modules/session';
 
 
@@ -82,6 +82,23 @@ export const AuthController: Record<string, RequestHandler> = {
     confirmVerificationOtp: handle(async (req, res) => {
         const { otp } = req.body as VerifyEmailOtpBody;
         const user = await AuthService.confirmVerificationOtp(currentSession(req).data.userId, otp);
+        res.status(StatusCodes.OK).json({ user });
+    }),
+
+    setupTotp: handle(async (req, res) => {
+        const result = await AuthService.setupTotp(currentSession(req).data.userId);
+        res.status(StatusCodes.OK).json(result);
+    }),
+
+    enableTotp: handle(async (req, res) => {
+        const { code } = req.body as TotpEnableBody;
+        const user = await AuthService.enableTotp(currentSession(req).data.userId, code);
+        res.status(StatusCodes.OK).json({ user });
+    }),
+
+    disableTotp: handle(async (req, res) => {
+        const { password } = req.body as TotpDisableBody;
+        const user = await AuthService.disableTotp(currentSession(req).data.userId, password);
         res.status(StatusCodes.OK).json({ user });
     }),
 };

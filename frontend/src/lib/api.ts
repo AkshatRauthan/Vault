@@ -4,6 +4,7 @@ export interface PublicUser {
   tag: string;
   name: string;
   isVerified: boolean;
+  totpEnabled?: boolean;
   avatarUrl?: string;
   createdAt: string;
 }
@@ -208,7 +209,20 @@ export interface SignatureRequest {
   keyVersion?: number;
   signedAt?: string;
   declinedAt?: string;
+  expiresAt?: string;
+  lastRemindedAt?: string;
   createdAt: string;
+}
+
+export interface VerificationEvent {
+  eventId: string;
+  documentId: string;
+  versionId: string;
+  mode: 'lookup' | 'embedded';
+  outcome: 'verified' | 'modified' | 'invalid';
+  byteIdentical: boolean;
+  signatureValid: boolean;
+  checkedAt: string;
 }
 
 export interface PublicCoSignature {
@@ -364,7 +378,7 @@ export const api = {
   auth: {
     register: (body: { name: string; tag: string; email: string; password: string }) =>
       request<{ user: PublicUser; csrfToken: string }>('/auth/register', { method: 'POST', body }),
-    login: (body: { identifier: string; password: string; remember: boolean }) =>
+    login: (body: { identifier: string; password: string; remember: boolean; totpCode?: string }) =>
       request<{ user: PublicUser; csrfToken: string }>('/auth/login', { method: 'POST', body }),
     logout: () => request<void>('/auth/logout', { method: 'POST' }),
     logoutAll: () => request<void>('/auth/logout-all', { method: 'POST' }),
@@ -376,6 +390,9 @@ export const api = {
     revokeSession: (ref: string) => request<void>(`/auth/sessions/${encodeURIComponent(ref)}`, { method: 'DELETE' }),
     sendVerificationOtp: () => request<{ sent: boolean; expiresInSeconds: number }>('/auth/verify-email/send', { method: 'POST' }),
     confirmVerificationOtp: (otp: string) => request<{ user: PublicUser }>('/auth/verify-email/confirm', { method: 'POST', body: { otp } }),
+    setupTotp: () => request<{ secret: string; otpauthUri: string }>('/auth/totp/setup', { method: 'POST' }),
+    enableTotp: (code: string) => request<{ user: PublicUser }>('/auth/totp/enable', { method: 'POST', body: { code } }),
+    disableTotp: (password: string) => request<{ user: PublicUser }>('/auth/totp/disable', { method: 'POST', body: { password } }),
   },
   users: {
     tagAvailability: (tag: string) => request<{ available: boolean }>(`/users/tag-availability?tag=${encodeURIComponent(tag)}`),
@@ -446,8 +463,12 @@ export const api = {
       request<{ requests: SignatureRequest[] }>(
         `/cosign/versions/${encodeURIComponent(documentId)}/${encodeURIComponent(versionId)}`,
       ),
-    createRequest: (input: { documentId: string; versionId: string; identifier: string; note?: string }) =>
+    createRequest: (input: { documentId: string; versionId: string; identifier: string; note?: string; expiresAt?: string }) =>
       request<{ request: SignatureRequest }>('/cosign/requests', { method: 'POST', body: input }),
+    remindRequest: (requestId: string) =>
+      request<{ request: SignatureRequest }>(`/cosign/requests/${encodeURIComponent(requestId)}/remind`, {
+        method: 'POST',
+      }),
     signRequest: (requestId: string) =>
       request<{ request: SignatureRequest }>(`/cosign/requests/${encodeURIComponent(requestId)}/sign`, {
         method: 'POST',
@@ -471,6 +492,10 @@ export const api = {
     verifyEmbedded: (form: FormData) => request<VerificationResult & { documentId: string; versionId: string }>('/documents/verify-embedded', { method: 'POST', body: form }),
     download: (documentId: string, versionId: string) =>
       request<Blob>(`/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/download`),
+    verifications: (documentId: string, versionId: string) =>
+      request<{ events: VerificationEvent[] }>(
+        `/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/verifications`,
+      ),
     updateVersionLabels: (documentId: string, versionId: string, labels: string[]) =>
       request<{ version: DocumentVersion }>(
         `/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/labels`,

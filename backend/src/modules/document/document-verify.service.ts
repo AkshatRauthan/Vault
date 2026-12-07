@@ -2,6 +2,7 @@ import { Readable } from 'node:stream';
 import { gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { CustomError, Logger } from '@shared';
+import { recordVerificationEvent } from './verification-event.model';
 import { StatusCodes } from 'http-status-codes';
 
 import { PlatformTrustConfig, PreflightConfig } from '@vault/config';
@@ -257,6 +258,14 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
                 byteIdentical: result.byteEvidence.byteIdentical,
                 signatureValid: result.byteEvidence.signatureValid,
             });
+            await recordVerificationEvent({
+                documentId,
+                versionId,
+                mode: 'lookup',
+                byteIdentical: result.byteEvidence.byteIdentical,
+                signatureValid: result.byteEvidence.signatureValid,
+                checkedByUserId: requestingUserId,
+            });
             return result;
         },
 
@@ -298,6 +307,14 @@ export const createDocumentVerifyService = (deps: IDocumentVerifyDeps) => {
                 versionId: payload.versionId,
                 byteIdentical: result.byteEvidence.byteIdentical,
                 signatureValid: result.byteEvidence.signatureValid,
+            });
+            await recordVerificationEvent({
+                documentId: payload.documentId,
+                versionId: payload.versionId,
+                mode: 'embedded',
+                byteIdentical: result.byteEvidence.byteIdentical,
+                signatureValid: result.byteEvidence.signatureValid,
+                checkedByUserId: requestingUserId,
             });
 
             return {

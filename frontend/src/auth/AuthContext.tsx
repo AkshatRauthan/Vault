@@ -23,7 +23,7 @@ type AuthContextValue = {
   loading: boolean;
   status: AuthStatus;
   authError: string | null;
-  signIn: (identifier: string, password: string, remember: boolean) => Promise<void>;
+  signIn: (identifier: string, password: string, remember: boolean, totpCode?: string) => Promise<void>;
   signUp: (name: string, tag: string, email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   signOutAll: () => Promise<void>;
@@ -95,9 +95,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [refreshUser]);
 
-  const signIn = useCallback(async (identifier: string, password: string, remember: boolean) => {
+  const signIn = useCallback(async (identifier: string, password: string, remember: boolean, totpCode?: string) => {
     const operation = ++authOperation.current;
-    const result = await api.auth.login({ identifier, password, remember });
+    const result = await api.auth.login({
+      identifier,
+      password,
+      remember,
+      ...(totpCode ? { totpCode } : {}),
+    });
     if (operation !== authOperation.current) return;
     setUser(result.user);
     setCsrfToken(result.csrfToken);

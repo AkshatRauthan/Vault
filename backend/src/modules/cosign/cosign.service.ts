@@ -3,6 +3,7 @@ import { StatusCodes } from 'http-status-codes';
 import { manifestSigningBytes } from '@core/sign';
 import { CustomError, Logger } from '@shared';
 import { OpenBaoKeyProvider } from '@vault/infra/openbao';
+import { MailService } from '@vault/infra/mail';
 import { DocumentRepository } from '@vault/modules/document';
 import { KeyService, type IKeyContext } from '@vault/modules/keys';
 import { OrganisationService } from '@vault/modules/organisation';
@@ -60,6 +61,8 @@ const hydrateRequests = async (rows: ISignatureRequestDoc[]): Promise<ISignature
             ...(r.keyVersion !== undefined ? { keyVersion: r.keyVersion } : {}),
             ...(r.signedAt ? { signedAt: r.signedAt } : {}),
             ...(r.declinedAt ? { declinedAt: r.declinedAt } : {}),
+            ...(r.expiresAt ? { expiresAt: r.expiresAt } : {}),
+            ...(r.lastRemindedAt ? { lastRemindedAt: r.lastRemindedAt } : {}),
             createdAt: r.createdAt,
         };
     });
@@ -68,7 +71,7 @@ const hydrateRequests = async (rows: ISignatureRequestDoc[]): Promise<ISignature
 export const CosignService = {
     async createRequest(
         requesterUserId: string,
-        input: { documentId: string; versionId: string; identifier: string; note?: string },
+        input: { documentId: string; versionId: string; identifier: string; note?: string; expiresAt?: Date },
     ): Promise<ISignatureRequestView> {
         const [document, version] = await Promise.all([
             DocumentRepository.findDocumentById(input.documentId),
@@ -115,6 +118,7 @@ export const CosignService = {
             requestedByUserId: requesterUserId,
             signerUserId: targetUser.userId,
             ...(input.note ? { note: input.note } : {}),
+            ...(input.expiresAt ? { expiresAt: input.expiresAt } : {}),
         });
 
         Logger.info('Co-signature requested', {
@@ -152,6 +156,33 @@ export const CosignService = {
         }
         const rows = await CosignRepository.listByVersion(versionId);
         return hydrateRequests(rows);
+    },
+
+    async remindRequest(requestId: string, actorUserId: string): Promise<ISignatureRequestView> {
+        const reqRow = await CosignRepository.findById(requestId);
+        if (!reqRow) throw new CustomError('Signature request not found', StatusCodes.NOT_FOUND);
+        if (reqRow.status !== 'pending') {
+            throw new CustomError('Only pending signature requests can be reminded', StatusCodes.BAD_REQUEST);
+        }
+        await OrganisationService.requireRole(reqRow.orgId, actorUserId, ['owner', 'admin', 'member']);
+        const [doc, actor, signer] = await Promise.all([
+            DocumentRepository.findDocumentById(reqRow.documentId),
+            UsersService.findUserById(actorUserId),
+            UsersService.findUserById(reqRow.signerUserId),
+        ]);
+        if (signer?.email) {
+            await MailService.sendCosignReminderEmail({
+                to: signer.email,
+                signerName: signer.name,
+                requesterName: actor?.name ?? 'A teammate',
+                documentName: doc?.displayName ?? 'Organisation document',
+                ...(reqRow.note ? { note: reqRow.note } : {}),
+                ...(reqRow.expiresAt ? { expiresAt: reqRow.expiresAt } : {}),
+            });
+        }
+        const updated = (await CosignRepository.touchReminded(requestId)) ?? reqRow;
+        const [view] = await hydrateRequests([updated]);
+        return view;
     },
 
     async signRequest(requestId: string, keyCtx: IKeyContext): Promise<ISignatureRequestView> {

@@ -8,6 +8,7 @@ import { IClientContext, ISessionContext, SessionService } from '@vault/modules/
 
 import { OtpService } from './otp.service';
 import { PasswordService } from './password.service';
+import { TotpService } from './totp.service';
 import { IAuthResult, IAuthSession } from './auth.types';
 import { ChangePasswordBody, LoginBody, RegisterBody } from './auth.schema';
 
@@ -62,6 +63,15 @@ export const AuthService = {
             // Deliberately no identifier in the log: it may be an email, or a mistyped password.
             Logger.warn('Failed login attempt', { ip: client.ip });
             throw new CustomError('Invalid credentials', StatusCodes.UNAUTHORIZED);
+        }
+
+        if (credentials.totpEnabled) {
+            if (!input.totpCode) {
+                throw new CustomError('Two-factor authentication code required', StatusCodes.FORBIDDEN);
+            }
+            if (!credentials.totpSecret || !TotpService.verifyCode(credentials.totpSecret, input.totpCode)) {
+                throw new CustomError('Invalid authenticator code', StatusCodes.UNAUTHORIZED);
+            }
         }
 
         if (previousSessionId) await SessionService.destroySession(previousSessionId);
@@ -160,5 +170,30 @@ export const AuthService = {
 
         await SessionService.destroyOwnedSession(userId, target.id);
         return { wasCurrent: target.current };
+    },
+
+    async setupTotp(userId: string): Promise<{ secret: string; otpauthUri: string }> {
+        const user = await UsersService.findUserById(userId);
+        if (!user) throw new CustomError('User not found', StatusCodes.NOT_FOUND);
+        const secret = TotpService.generateSecret();
+        await UsersService.setTotpPendingSecret(userId, secret);
+        const otpauthUri = TotpService.buildOtpAuthUri(secret, user.email || user.tag);
+        return { secret, otpauthUri };
+    },
+
+    async enableTotp(userId: string, code: string): Promise<IPublicUser> {
+        const creds = await UsersService.findCredentialsById(userId);
+        if (!creds || !creds.totpSecret) {
+            throw new CustomError('Start authenticator setup before enabling 2FA', StatusCodes.BAD_REQUEST);
+        }
+        if (!TotpService.verifyCode(creds.totpSecret, code)) {
+            throw new CustomError('Invalid authenticator code', StatusCodes.BAD_REQUEST);
+        }
+        return UsersService.enableTotp(userId);
+    },
+
+    async disableTotp(userId: string, password: string): Promise<IPublicUser> {
+        await verifyUserPassword(userId, password);
+        return UsersService.disableTotp(userId);
     },
 };

@@ -10,6 +10,7 @@ export interface IPublicUser {
     tag: string;
     name: string;
     isVerified: boolean;
+    totpEnabled: boolean;
     avatarUrl?: string;
     createdAt: Date;
 }
@@ -26,4 +27,6 @@ export interface ICreateUserInput {
 export interface IUserCredentials {
     user: IPublicUser;
     passwordHash?: string;
+    totpEnabled: boolean;
+    totpSecret?: string;
 }

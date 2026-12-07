@@ -20,6 +20,8 @@ export interface ISignatureRequestDoc {
     certificate?: IKeyCertificate;
     signedAt?: Date;
     declinedAt?: Date;
+    expiresAt?: Date;
+    lastRemindedAt?: Date;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -45,6 +47,8 @@ const signatureRequestSchema = new Schema<ISignatureRequestDoc>(
         certificate: { type: Schema.Types.Mixed },
         signedAt: { type: Date },
         declinedAt: { type: Date },
+        expiresAt: { type: Date },
+        lastRemindedAt: { type: Date },
     },
     { timestamps: true, versionKey: false, id: false },
 );

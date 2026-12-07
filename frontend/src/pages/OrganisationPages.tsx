@@ -6,6 +6,7 @@ import { useWorkspace } from '../workspace/WorkspaceContext';
 import { api, type IncomingOrgInvitation, type OrgAuditEvent, type OrgInvite, type OrgMember, type OrgRole, type Organisation } from '../lib/api';
 import { errorMessage, formatDate } from '../lib/format';
 import { Avatar, Button, CopyButton, EmptyState, Field, Modal, Notice, PageHeading, Select, Spinner, Status } from '../components/UI';
+import { AvatarStudioModal } from '../components/AvatarStudioModal';
 import { useFreshAuth } from '../components/useFreshAuth';
 import { useToast } from '../components/ToastContext';
 
@@ -344,6 +345,8 @@ export function OrganisationDetailPage() {
   const [descDraft, setDescDraft] = useState('');
   const [saveBusy, setSaveBusy] = useState(false);
   const [logoBusy, setLogoBusy] = useState(false);
+  const [logoStudioOpen, setLogoStudioOpen] = useState(false);
+  const [logoError, setLogoError] = useState('');
 
   const [inviteRole, setInviteRole] = useState<Exclude<OrgRole, 'owner'>>('member');
   const [inviteBusy, setInviteBusy] = useState(false);
@@ -609,20 +612,16 @@ export function OrganisationDetailPage() {
             <Avatar name={org.name} src={org.logoUrl} size={56} />
             {canManage ? (
               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                <label className="button button-secondary button-small" style={{ cursor: logoBusy ? 'wait' : 'pointer' }}>
-                  {logoBusy ? 'Uploading…' : org.logoUrl ? 'Change logo' : 'Upload logo'}
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    style={{ display: 'none' }}
-                    disabled={logoBusy}
-                    onChange={(e) => {
-                      const next = e.target.files?.[0] || null;
-                      e.target.value = '';
-                      void handleLogoUpload(next);
-                    }}
-                  />
-                </label>
+                <Button
+                  variant="secondary"
+                  size="small"
+                  onClick={() => {
+                    setLogoError('');
+                    setLogoStudioOpen(true);
+                  }}
+                >
+                  Customize logo
+                </Button>
                 {org.logoUrl ? (
                   <Button variant="quiet" size="small" onClick={() => void handleLogoRemove()} loading={logoBusy}>
                     Remove
@@ -843,6 +842,20 @@ export function OrganisationDetailPage() {
         </Modal>
       ) : null}
       {fresh.dialog}
+      {logoStudioOpen ? (
+        <AvatarStudioModal
+          mode="organisation"
+          userName={org.name}
+          busy={logoBusy}
+          error={logoError}
+          onClose={() => setLogoStudioOpen(false)}
+          onSave={async (file) => {
+            setLogoError('');
+            await handleLogoUpload(file);
+            setLogoStudioOpen(false);
+          }}
+        />
+      ) : null}
     </>
   );
 }

@@ -14,6 +14,7 @@ import { OrganisationService } from '@vault/modules/organisation';
 import { ISessionContext } from '@vault/modules/session';
 
 import { DocumentRepository } from './document.repository';
+import { listVerificationEvents } from './verification-event.model';
 import { DocumentService, DocumentVerifyService } from './document.instance';
 import {
     documentParamsSchema,
@@ -232,6 +233,20 @@ export const DocumentController: Record<string, RequestHandler> = {
         const { documentId, versionId } = parse(versionParamsSchema, req.params) as VersionParams;
         const result = await DocumentService.deleteVersion(documentId, versionId, session(req).data.userId);
         res.status(StatusCodes.OK).json(result);
+    }),
+
+    listVerifications: handle(async (req, res) => {
+        const { documentId, versionId } = parse(versionParamsSchema, req.params) as VersionParams;
+        const userId = session(req).data.userId;
+        const version = await DocumentRepository.findVersionById(documentId, versionId);
+        if (!version) throw new CustomError('Document version not found', StatusCodes.NOT_FOUND);
+        if (version.orgId) {
+            await OrganisationService.requireRole(version.orgId, userId, ['owner', 'admin', 'member', 'viewer']);
+        } else if (version.ownerId !== userId) {
+            throw new CustomError('Document version not found', StatusCodes.NOT_FOUND);
+        }
+        const events = await listVerificationEvents(versionId);
+        res.status(StatusCodes.OK).json({ events });
     }),
 
     /** Public: verification must work for anyone holding a copy of the document, not just its owner. */
