@@ -5,7 +5,7 @@ import { useAuth } from '../auth/AuthContext';
 import { useWorkspace } from '../workspace/WorkspaceContext';
 import { api, type IncomingOrgInvitation, type OrgAuditEvent, type OrgInvite, type OrgMember, type OrgRole, type Organisation } from '../lib/api';
 import { errorMessage, formatDate } from '../lib/format';
-import { Avatar, Button, CopyButton, EmptyState, Field, Modal, Notice, PageHeading, Spinner, Status } from '../components/UI';
+import { Avatar, Button, CopyButton, EmptyState, Field, Modal, Notice, PageHeading, Select, Spinner, Status } from '../components/UI';
 import { useFreshAuth } from '../components/useFreshAuth';
 import { useToast } from '../components/ToastContext';
 
@@ -353,6 +353,7 @@ export function OrganisationDetailPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [orgTab, setOrgTab] = useState<'overview' | 'members' | 'activity'>('overview');
 
   const navigate = useNavigate();
   const fresh = useFreshAuth();
@@ -538,12 +539,20 @@ export function OrganisationDetailPage() {
         <Link to="/app/organisations">← All organisations</Link>
         <span>@{org.slug}</span>
       </div>
-      <PageHeading
-        eyebrow="ORGANISATION"
-        title={org.name}
-        description={org.description || `Your role: ${org.role}`}
-        action={
-          isOwner ? (
+      <section className="workspace-hero-card">
+        <div className="workspace-hero-left">
+          <Avatar name={org.name} src={org.logoUrl} size={52} />
+          <div className="workspace-hero-copy">
+            <div className="workspace-hero-badges">
+              <span className="eyebrow">ORGANISATION</span>
+              <Status state="neutral">{org.role}</Status>
+            </div>
+            <h1>{org.name}</h1>
+            <p>{org.description || `Shared workspace · ${members.length} ${members.length === 1 ? 'member' : 'members'}`}</p>
+          </div>
+        </div>
+        <div className="workspace-hero-actions">
+          {isOwner ? (
             <Button
               variant="danger"
               onClick={() => {
@@ -557,10 +566,41 @@ export function OrganisationDetailPage() {
             <Button variant="secondary" onClick={() => void removeOrLeaveMember(user?.userId || '')}>
               Leave organisation
             </Button>
-          )
-        }
-      />
+          )}
+        </div>
+      </section>
 
+      <div className="subnav-tabs" role="tablist" aria-label="Organisation sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={orgTab === 'overview'}
+          className={`subnav-tab ${orgTab === 'overview' ? 'active' : ''}`}
+          onClick={() => setOrgTab('overview')}
+        >
+          Profile &amp; Invites
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={orgTab === 'members'}
+          className={`subnav-tab ${orgTab === 'members' ? 'active' : ''}`}
+          onClick={() => setOrgTab('members')}
+        >
+          Members ({members.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={orgTab === 'activity'}
+          className={`subnav-tab ${orgTab === 'activity' ? 'active' : ''}`}
+          onClick={() => setOrgTab('activity')}
+        >
+          Activity Log ({activity.length})
+        </button>
+      </div>
+
+      {orgTab === 'overview' ? (
       <div className="settings-two-col">
         <section className="settings-panel">
           <div className="eyebrow">BRANDING & DETAILS</div>
@@ -634,16 +674,19 @@ export function OrganisationDetailPage() {
                 </div>
               </form>
               <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '1rem' }}>
-                <select
-                  className="sort-select"
-                  value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value as Exclude<OrgRole, 'owner'>)}
-                  aria-label="Invite role"
-                >
-                  <option value="member">Member</option>
-                  <option value="admin">Admin</option>
-                  <option value="viewer">Viewer</option>
-                </select>
+                <div style={{ minWidth: '8.5rem' }}>
+                  <Select
+                    size="small"
+                    ariaLabel="Invite role"
+                    value={inviteRole}
+                    onChange={(val) => setInviteRole(val as Exclude<OrgRole, 'owner'>)}
+                    options={[
+                      { value: 'member', label: 'Member' },
+                      { value: 'admin', label: 'Admin' },
+                      { value: 'viewer', label: 'Viewer' },
+                    ]}
+                  />
+                </div>
                 <Button onClick={() => void createInvite()} loading={inviteBusy} size="small">
                   <Plus size={14} /> Generate invite code
                 </Button>
@@ -678,8 +721,10 @@ export function OrganisationDetailPage() {
           )}
         </section>
       </div>
+      ) : null}
 
-      <section className="proof-section" style={{ marginTop: '1.25rem' }}>
+      {orgTab === 'members' ? (
+      <section className="proof-section">
         <div className="section-title-row">
           <div>
             <div className="eyebrow">MEMBERS</div>
@@ -705,17 +750,21 @@ export function OrganisationDetailPage() {
               </div>
               <div className="document-row-actions">
                 {canManage && (isOwner || m.role !== 'owner') ? (
-                  <select
-                    className="sort-select"
-                    value={m.role}
-                    aria-label={`Role for ${m.name}`}
-                    onChange={(e) => void changeMemberRole(m.userId, e.target.value as OrgRole)}
-                  >
-                    {isOwner ? <option value="owner">Owner</option> : null}
-                    <option value="admin">Admin</option>
-                    <option value="member">Member</option>
-                    <option value="viewer">Viewer</option>
-                  </select>
+                  <div style={{ minWidth: '7.5rem' }}>
+                    <Select
+                      size="small"
+                      align="right"
+                      ariaLabel={`Role for ${m.name}`}
+                      value={m.role}
+                      onChange={(val) => void changeMemberRole(m.userId, val as OrgRole)}
+                      options={[
+                        ...(isOwner ? [{ value: 'owner', label: 'Owner' }] : []),
+                        { value: 'admin', label: 'Admin' },
+                        { value: 'member', label: 'Member' },
+                        { value: 'viewer', label: 'Viewer' },
+                      ]}
+                    />
+                  </div>
                 ) : (
                   <Status state="neutral">{m.role}</Status>
                 )}
@@ -735,8 +784,10 @@ export function OrganisationDetailPage() {
           ))}
         </div>
       </section>
+      ) : null}
 
-      <section className="proof-section" style={{ marginTop: '1.25rem' }}>
+      {orgTab === 'activity' ? (
+      <section className="proof-section">
         <div className="section-title-row">
           <div>
             <div className="eyebrow">ACTIVITY LOG</div>
@@ -767,6 +818,7 @@ export function OrganisationDetailPage() {
           <p style={{ color: 'var(--mut)', fontSize: '0.85rem' }}>No activity recorded yet.</p>
         )}
       </section>
+      ) : null}
 
       {deleteOpen ? (
         <Modal

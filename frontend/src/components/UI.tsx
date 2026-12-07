@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
-import { AlertCircle, Check, CheckCircle2, Copy, Eye, EyeOff, Info, LoaderCircle, X } from 'lucide-react';
+import { AlertCircle, Check, CheckCircle2, ChevronDown, Copy, Eye, EyeOff, Info, LoaderCircle, X } from 'lucide-react';
 import { useToast } from './ToastContext';
 
 export function Button({
@@ -213,7 +213,19 @@ export function Avatar({
   );
 }
 
-export function Modal({ title, children, onClose, footer }: { title: string; children: ReactNode; onClose: () => void; footer?: ReactNode }) {
+export function Modal({
+  title,
+  children,
+  onClose,
+  footer,
+  size = 'normal',
+}: {
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+  footer?: ReactNode;
+  size?: 'normal' | 'wide';
+}) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -239,7 +251,7 @@ export function Modal({ title, children, onClose, footer }: { title: string; chi
   return (
     <dialog
       ref={dialogRef}
-      className="vault-dialog"
+      className={`vault-dialog ${size === 'wide' ? 'is-wide' : ''}`}
       aria-labelledby={titleId}
       onMouseDown={(event) => {
         if (event.target === dialogRef.current) onClose();
@@ -336,6 +348,135 @@ export function LabelChipInput({
         </div>
       ) : null}
       {hint ? <small className="field-hint">{hint}</small> : null}
+    </div>
+  );
+}
+
+export interface SelectOption {
+  value: string;
+  label: string;
+  sublabel?: string;
+}
+
+export function Select({
+  id,
+  value,
+  onChange,
+  options,
+  placeholder = 'Select…',
+  disabled = false,
+  size = 'normal',
+  align = 'left',
+  leading,
+  className = '',
+  ariaLabel,
+}: {
+  id?: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: SelectOption[];
+  placeholder?: string;
+  disabled?: boolean;
+  size?: 'normal' | 'small';
+  align?: 'left' | 'right';
+  leading?: ReactNode;
+  className?: string;
+  ariaLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [highlighted, setHighlighted] = useState(-1);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const listboxId = useId();
+
+  const selected = options.find((opt) => opt.value === value) || null;
+
+  useEffect(() => {
+    if (!open) return;
+    const idx = options.findIndex((o) => o.value === value);
+    setHighlighted(idx >= 0 ? idx : 0);
+
+    const onPointerDown = (event: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+      } else if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setHighlighted((prev) => (options.length ? (prev + 1) % options.length : -1));
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setHighlighted((prev) => (options.length ? (prev - 1 + options.length) % options.length : -1));
+      } else if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        setHighlighted((curr) => {
+          const target = options[curr];
+          if (target) {
+            onChange(target.value);
+            setOpen(false);
+          }
+          return curr;
+        });
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, options, value, onChange]);
+
+  return (
+    <div className={`ui-select ${size === 'small' ? 'is-small' : ''} ${className}`} ref={wrapRef}>
+      <button
+        id={id}
+        type="button"
+        className={`ui-select-trigger ${open ? 'is-open' : ''}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listboxId : undefined}
+        aria-label={ariaLabel}
+        disabled={disabled}
+        onClick={() => !disabled && setOpen((prev) => !prev)}
+      >
+        {leading ? <span className="ui-select-leading">{leading}</span> : null}
+        <span className={`ui-select-value ${!selected ? 'is-placeholder' : ''}`}>
+          {selected ? selected.label : placeholder}
+        </span>
+        <ChevronDown size={15} className={`ui-select-chevron ${open ? 'is-open' : ''}`} aria-hidden="true" />
+      </button>
+
+      {open ? (
+        <div id={listboxId} role="listbox" className={`ui-select-menu align-${align}`}>
+          {options.map((opt, idx) => {
+            const isSelected = opt.value === value;
+            const isActive = idx === highlighted;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                className={`ui-select-option ${isSelected ? 'is-selected' : ''} ${isActive ? 'is-active' : ''}`}
+                onMouseEnter={() => setHighlighted(idx)}
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+              >
+                <span className="ui-select-option-copy">
+                  <strong>{opt.label}</strong>
+                  {opt.sublabel ? <small>{opt.sublabel}</small> : null}
+                </span>
+                {isSelected ? <Check size={14} className="ui-select-check" aria-hidden="true" /> : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
     </div>
   );
 }

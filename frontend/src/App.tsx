@@ -12,12 +12,12 @@ import {
   VersionDetailPage,
   KeysPage,
   ProfilePage,
-  SecurityPage,
   SessionsPage,
 } from './pages/WorkspacePages';
 import { OrganisationDetailPage, OrganisationsPage } from './pages/OrganisationPages';
 import { SignatureRequestsPage } from './pages/CosignPages';
 import { LandingPage, LoginPage, RegisterPage, VerifyLookupPage, ProofPage } from './pages/PublicPages';
+import { ContactPage, PrivacyPolicyPage, SecurityInfoPage, TermsPage } from './pages/LegalPages';
 import { VerifyPage, VerifyResultsPage } from './pages/VerificationPages';
 import { NotFoundPage } from './pages/NotFoundPage';
 
@@ -34,6 +34,10 @@ export default function App() {
             <Route path="/verify/:documentId/:versionId" element={<VerifyPage />} />
             <Route path="/verify/:documentId/:versionId/results" element={<VerifyResultsPage />} />
             <Route path="/proof/:documentId/:versionId" element={<ProofPage />} />
+            <Route path="/privacy" element={<PrivacyPolicyPage />} />
+            <Route path="/terms" element={<TermsPage />} />
+            <Route path="/security" element={<SecurityInfoPage />} />
+            <Route path="/contact" element={<ContactPage />} />
             <Route path="/app" element={<ProtectedRoute><WorkspaceProvider><AppShell /></WorkspaceProvider></ProtectedRoute>}>
               <Route index element={<DashboardPage />} />
               <Route path="documents" element={<DocumentsPage />} />
@@ -45,7 +49,7 @@ export default function App() {
               <Route path="organisations/:orgId" element={<OrganisationDetailPage />} />
               <Route path="settings/keys" element={<KeysPage />} />
               <Route path="settings/profile" element={<ProfilePage />} />
-              <Route path="settings/security" element={<SecurityPage />} />
+              <Route path="settings/security" element={<Navigate to="/app/settings/profile#security" replace />} />
               <Route path="settings/sessions" element={<SessionsPage />} />
             </Route>
             <Route path="/dashboard" element={<Navigate to="/app" replace />} />

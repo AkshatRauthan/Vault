@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Check, PenTool, X } from 'lucide-react';
 import { api, type SignatureRequest } from '../lib/api';
@@ -7,11 +7,14 @@ import { Button, EmptyState, Notice, PageHeading, Spinner, Status } from '../com
 import { useFreshAuth } from '../components/useFreshAuth';
 import { useToast } from '../components/ToastContext';
 
+type FilterTab = 'all' | 'pending' | 'resolved';
+
 export function SignatureRequestsPage() {
   const [requests, setRequests] = useState<SignatureRequest[]>([]);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [actionId, setActionId] = useState('');
+  const [tab, setTab] = useState<FilterTab>('all');
   const fresh = useFreshAuth();
   const { notify } = useToast();
 
@@ -66,62 +69,97 @@ export function SignatureRequestsPage() {
     }
   }
 
-  const pendingCount = requests.filter((r) => r.status === 'pending').length;
+  const pendingCount = useMemo(() => requests.filter((r) => r.status === 'pending').length, [requests]);
+  const resolvedCount = requests.length - pendingCount;
+  const visible = useMemo(() => {
+    if (tab === 'pending') return requests.filter((r) => r.status === 'pending');
+    if (tab === 'resolved') return requests.filter((r) => r.status !== 'pending');
+    return requests;
+  }, [requests, tab]);
 
   return (
     <>
       <PageHeading
-        eyebrow="CO-SIGNING"
+        eyebrow="CO-SIGNING INBOX"
         title="Signature requests"
         description={
           pendingCount > 0
-            ? `You have ${pendingCount} pending ${pendingCount === 1 ? 'request' : 'requests'} awaiting your personal Ed25519 signature.`
+            ? `${pendingCount} pending ${pendingCount === 1 ? 'request awaits' : 'requests await'} your personal Ed25519 signature.`
             : 'Review and co-sign organisation documents requested by your teammates.'
         }
       />
+
+      {requests.length > 0 ? (
+        <div className="filter-tabs" role="tablist" aria-label="Filter signature requests">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'all'}
+            className={`filter-tab ${tab === 'all' ? 'active' : ''}`}
+            onClick={() => setTab('all')}
+          >
+            All ({requests.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'pending'}
+            className={`filter-tab ${tab === 'pending' ? 'active' : ''}`}
+            onClick={() => setTab('pending')}
+          >
+            Needs signature ({pendingCount})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'resolved'}
+            className={`filter-tab ${tab === 'resolved' ? 'active' : ''}`}
+            onClick={() => setTab('resolved')}
+          >
+            Completed &amp; declined ({resolvedCount})
+          </button>
+        </div>
+      ) : null}
+
       {error ? <Notice kind="error">{error}</Notice> : null}
+
       {busy ? (
         <Spinner label="Loading signature requests" />
-      ) : requests.length ? (
-        <div className="document-list">
-          {requests.map((req) => (
-            <div className="document-row" key={req.requestId}>
-              <Link
-                to={`/app/documents/${req.documentId}/versions/${req.versionId}`}
-                className="document-row-link"
-              >
-                <div className="document-row-icon">
-                  <PenTool size={18} />
+      ) : visible.length ? (
+        <div className="cosign-grid">
+          {visible.map((req) => (
+            <article className={`cosign-card ${req.status === 'pending' ? 'is-pending' : ''}`} key={req.requestId}>
+              <div className="cosign-card-top">
+                <div className="cosign-card-title">
+                  <div className="document-row-icon">
+                    <PenTool size={18} />
+                  </div>
+                  <div>
+                    <Link to={`/app/documents/${req.documentId}/versions/${req.versionId}`}>
+                      <strong>{req.documentName || 'Organisation document'}</strong>
+                    </Link>
+                    <span>
+                      Requested by <strong>{req.requestedByName}</strong> (@{req.requestedByTag}) ·{' '}
+                      {formatDate(req.createdAt, true)}
+                    </span>
+                  </div>
                 </div>
-                <div className="document-row-main">
-                  <strong>{req.documentName || 'Organisation document'}</strong>
-                  <span>
-                    Requested by {req.requestedByName} (@{req.requestedByTag}) · {formatDate(req.createdAt, true)}
-                    {req.note ? ` · "${req.note}"` : ''}
-                  </span>
-                </div>
-                <div className="document-row-version">
-                  <Status state={req.status === 'signed' ? 'ok' : req.status === 'pending' ? 'warning' : 'neutral'}>
-                    {req.status}
-                  </Status>
-                </div>
-              </Link>
-              <div className="document-row-actions">
+                <Status state={req.status === 'signed' ? 'ok' : req.status === 'pending' ? 'warning' : 'neutral'}>
+                  {req.status}
+                </Status>
+              </div>
+
+              {req.note ? <blockquote className="cosign-note">"{req.note}"</blockquote> : null}
+
+              <div className="cosign-card-actions">
                 <Link
                   to={`/app/documents/${req.documentId}/versions/${req.versionId}`}
                   className="button button-quiet button-small"
                 >
-                  Inspect <ArrowRight size={14} />
+                  Inspect version <ArrowRight size={14} />
                 </Link>
                 {req.status === 'pending' ? (
-                  <>
-                    <Button
-                      size="small"
-                      onClick={() => void handleSign(req)}
-                      loading={actionId === req.requestId}
-                    >
-                      <Check size={14} /> Co-sign
-                    </Button>
+                  <div className="cosign-card-primary-actions">
                     <Button
                       variant="secondary"
                       size="small"
@@ -130,16 +168,23 @@ export function SignatureRequestsPage() {
                     >
                       <X size={14} /> Decline
                     </Button>
-                  </>
+                    <Button size="small" onClick={() => void handleSign(req)} loading={actionId === req.requestId}>
+                      <Check size={14} /> Co-sign
+                    </Button>
+                  </div>
                 ) : null}
               </div>
-            </div>
+            </article>
           ))}
         </div>
       ) : (
         <EmptyState
-          title="No signature requests"
-          description="When an organisation teammate asks you to co-sign a document version, it will appear here."
+          title={tab === 'all' ? 'No signature requests' : 'Nothing in this view'}
+          description={
+            tab === 'all'
+              ? 'When an organisation teammate asks you to co-sign a document version, it will appear here.'
+              : 'Switch tabs above to view other signature requests.'
+          }
           icon={<PenTool size={22} />}
         />
       )}

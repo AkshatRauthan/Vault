@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowDownToLine,
   ArrowRight,
   ArrowUpRight,
+  Building2,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -16,6 +17,7 @@ import {
   Layers,
   Link2,
   Lock,
+  PenTool,
   Scale,
   ShieldCheck,
   UploadCloud,
@@ -29,7 +31,12 @@ import { useToast } from '../components/ToastContext';
 
 export function LandingPage() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [health, setHealth] = useState<'checking' | 'ok' | 'degraded' | 'down'>('checking');
+  const [heroDragging, setHeroDragging] = useState(false);
+  const [heroDropError, setHeroDropError] = useState('');
+  const heroInputRef = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
     api
       .health()
@@ -37,8 +44,22 @@ export function LandingPage() {
       .catch(() => setHealth('down'));
   }, []);
 
+  function handleHeroFile(next: File | null) {
+    setHeroDropError('');
+    if (!next) return;
+    if (next.type !== 'application/pdf' && !next.name.toLowerCase().endsWith('.pdf')) {
+      setHeroDropError('Please drop a PDF file.');
+      return;
+    }
+    if (next.size > MAX_UPLOAD_BYTES) {
+      setHeroDropError(`File exceeds the ${Math.round(MAX_UPLOAD_BYTES / 1_000_000)} MB upload limit.`);
+      return;
+    }
+    navigate('/verify', { state: { preloadedFile: next } });
+  }
+
   return (
-    <PublicLayout>
+    <PublicLayout footerExpanded>
       <main>
         <section className="landing-hero page-width">
           <div className="hero-copy">
@@ -51,15 +72,15 @@ export function LandingPage() {
               should <em>prove itself.</em>
             </h1>
             <p className="hero-lede">
-              Sign PDFs with cryptographic evidence. Verify what changed, where it changed, and whether the original
-              record still holds.
+              Sign PDFs with cryptographic evidence, co-sign across organisations, and verify every paragraph without
+              altering the original bytes.
             </p>
             <div className="hero-actions">
               <Link className="button button-primary" to={user ? '/app' : '/register'}>
                 {user ? 'Open your workspace' : 'Create your Vault account'} <ArrowUpRight size={16} />
               </Link>
               <Link className="text-link" to="/verify">
-                Verify a document <ArrowRight size={16} />
+                Verify by ID or link <ArrowRight size={16} />
               </Link>
             </div>
             <div className="hero-footnote">
@@ -72,44 +93,132 @@ export function LandingPage() {
                     ? 'Vault service responding · degraded'
                     : 'Service status unavailable'}
               <span className="footnote-divider" />
-              PDF-only signing, transparent verification
+              No account needed to verify
             </div>
           </div>
-          <div className="hero-proof" aria-label="Example of signed document evidence">
-            <div className="proof-sheet">
-              <div className="proof-sheet-top">
-                <span>SAMPLE / PROOF RECORD</span>
-                <span>01</span>
+
+          <div className="hero-verify-wrap">
+            <div className="hero-verify-shell">
+              <div className="hero-verify-shell-head">
+                <span className="hero-drop-badge">
+                  <ShieldCheck size={14} /> Instant Public Check
+                </span>
+                <span className="hero-drop-meta">No account needed</span>
               </div>
-              <div className="proof-doc-title">Service agreement</div>
-              <div className="proof-doc-sub">VERSION 03 · PDF</div>
-              <div className="proof-rule" />
-              <div className="proof-line w-92" />
-              <div className="proof-line w-84" />
-              <div className="proof-line w-88" />
-              <div className="proof-highlight">
-                <span>Paragraph 04</span>
-                <span>Evidence retained</span>
+              <label
+                className={`hero-verify-dropzone ${heroDragging ? 'is-dragging' : ''}`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setHeroDragging(true);
+                }}
+                onDragLeave={() => setHeroDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setHeroDragging(false);
+                  handleHeroFile(e.dataTransfer.files?.[0] ?? null);
+                }}
+              >
+                <input
+                  ref={heroInputRef}
+                  type="file"
+                  accept=".pdf,application/pdf"
+                  className="sr-only"
+                  onChange={(e) => {
+                    handleHeroFile(e.target.files?.[0] ?? null);
+                    e.target.value = '';
+                  }}
+                />
+                <div className="hero-drop-icon">
+                  <UploadCloud size={24} />
+                </div>
+                <strong className="hero-drop-title">Drop a signed PDF to verify</strong>
+                <span className="hero-drop-sub">
+                  Detects tampering, verifies signer identity, and highlights any changed text in seconds.
+                </span>
+                <span className="button button-primary button-small hero-drop-btn">Choose PDF file</span>
+              </label>
+              <div className="hero-verify-or" aria-hidden="true">
+                <span />
+                <em>OR</em>
+                <span />
               </div>
-              <div className="proof-line w-80" />
-              <div className="proof-line w-92" />
-              <div className="proof-line w-70" />
-              <div className="proof-sheet-bottom">
-                <span>SHA-256 FINGERPRINT</span>
-                <code>8f2b…a70c</code>
+              <Link to="/verify" state={{ initialMode: 'lookup' }} className="hero-verify-id-btn">
+                <span className="hero-verify-id-icon">
+                  <Link2 size={16} />
+                </span>
+                <span className="hero-verify-id-copy">
+                  <strong>Verify by Document ID</strong>
+                  <small>Paste a verification link or Document &amp; Version ID</small>
+                </span>
+                <ArrowRight size={16} className="hero-verify-id-arrow" />
+              </Link>
+              <div className="hero-verify-pills">
+                <span><Check size={12} /> Embedded proofs</span>
+                <span><Check size={12} /> Signer identity</span>
+                <span><Check size={12} /> Word-level diff</span>
               </div>
             </div>
-            <div className="proof-index">
-              <div className="proof-index-icon">
-                <Check size={16} />
-              </div>
+            {heroDropError ? <Notice kind="error">{heroDropError}</Notice> : null}
+          </div>
+        </section>
+
+        <section className="landing-preview page-width" aria-label="Verification pipeline preview">
+          <div className="preview-card">
+            <div className="preview-card-head">
               <div>
-                <strong>Signature verified</strong>
-                <span>Ed25519 · key version 03</span>
+                <div className="eyebrow">TRANSPARENT VERIFICATION</div>
+                <h3>See exactly what was checked—and where anything changed.</h3>
+                <p className="preview-card-sub">
+                  Instead of a vague pass/fail badge, every verification walks through five clear stages and highlights
+                  modified paragraphs right on the PDF.
+                </p>
               </div>
-              <span className="index-live">VALID</span>
+              <Link to="/verify" className="button button-secondary button-small">
+                Try verification <ArrowRight size={14} />
+              </Link>
             </div>
-            <div className="hero-caption">A visible record. A verifiable signature. A precise account of change.</div>
+            <div className="preview-stages">
+              <div className="preview-stage is-ok">
+                <div className="preview-stage-top">
+                  <span className="preview-stage-num">01</span>
+                  <CheckCircle2 size={15} className="preview-stage-icon" />
+                </div>
+                <strong>File Check</strong>
+                <span>Validates PDF &amp; proof record</span>
+              </div>
+              <div className="preview-stage is-ok">
+                <div className="preview-stage-top">
+                  <span className="preview-stage-num">02</span>
+                  <CheckCircle2 size={15} className="preview-stage-icon" />
+                </div>
+                <strong>Authenticity</strong>
+                <span>Confirms signer &amp; co-signers</span>
+              </div>
+              <div className="preview-stage is-ok">
+                <div className="preview-stage-top">
+                  <span className="preview-stage-num">03</span>
+                  <CheckCircle2 size={15} className="preview-stage-icon" />
+                </div>
+                <strong>File Integrity</strong>
+                <span>Checks every byte for edits</span>
+              </div>
+              <div className="preview-stage is-warn">
+                <div className="preview-stage-top">
+                  <span className="preview-stage-num">04</span>
+                  <FileSearch size={15} className="preview-stage-icon" />
+                </div>
+                <strong>Change Review</strong>
+                <span>Pinpoints modified paragraphs</span>
+              </div>
+              <div className="preview-stage is-ok">
+                <div className="preview-stage-top">
+                  <span className="preview-stage-num">05</span>
+                  <CheckCircle2 size={15} className="preview-stage-icon" />
+                </div>
+                <strong>Audit Receipt</strong>
+                <span>Downloadable verification report</span>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -167,27 +276,27 @@ export function LandingPage() {
           <div className="how-steps">
             <div className="how-step">
               <div className="how-step-top">
-                <span>01</span>
-                <FileText size={20} />
+                <span className="how-step-num">01</span>
+                <div className="how-step-icon"><FileText size={19} /></div>
               </div>
-              <h3>Upload</h3>
-              <p>Choose a PDF and give the record a name, or append a new version to an existing record.</p>
+              <h3>Upload your PDF</h3>
+              <p>Drop any PDF into your personal or team workspace. Your original file stays completely untouched.</p>
             </div>
             <div className="how-step">
               <div className="how-step-top">
-                <span>02</span>
-                <KeyRound size={20} />
+                <span className="how-step-num">02</span>
+                <div className="how-step-icon"><KeyRound size={19} /></div>
               </div>
-              <h3>Sign</h3>
-              <p>Vault fingerprints the file, builds a Merkle tree over paragraphs, and signs its proof.</p>
+              <h3>Sign &amp; share link</h3>
+              <p>Vault locks in a tamper-evident signature, supports team co-signing, and creates a shareable proof link.</p>
             </div>
             <div className="how-step">
               <div className="how-step-top">
-                <span>03</span>
-                <FileSearch size={20} />
+                <span className="how-step-num">03</span>
+                <div className="how-step-icon"><FileSearch size={19} /></div>
               </div>
-              <h3>Verify</h3>
-              <p>Compare any candidate PDF against the signed version with page and paragraph localization.</p>
+              <h3>Anyone can verify</h3>
+              <p>Clients or partners upload their copy to confirm authenticity and see exact word-level changes—no account needed.</p>
             </div>
           </div>
         </section>
@@ -200,24 +309,24 @@ export function LandingPage() {
           </div>
           <div className="capabilities-grid">
             <article className="capability-card">
-              <div className="capability-icon"><Layers size={20} /></div>
-              <h3>Pinpoint paragraph diffs</h3>
-              <p>Detects added, modified, removed, and moved paragraphs across multi-page and multi-column PDFs, with inline highlights and word-level diffs.</p>
+              <div className="capability-icon"><FileCheck2 size={20} /></div>
+              <h3>Self-verifying embedded proofs</h3>
+              <p>Download PDFs carrying embedded cryptographic manifests while keeping the original PDF bytes completely intact.</p>
             </article>
             <article className="capability-card">
-              <div className="capability-icon"><ShieldCheck size={20} /></div>
-              <h3>Byte-level tamper detection</h3>
-              <p>A 64 KiB Merkle tree catches even a single-byte change to embedded images, vector graphics, or PDF metadata.</p>
+              <div className="capability-icon"><Layers size={20} /></div>
+              <h3>Pinpoint paragraph &amp; word diffs</h3>
+              <p>Detects added, modified, removed, and moved paragraphs across multi-page PDFs with synced side-by-side X/Y highlights.</p>
+            </article>
+            <article className="capability-card">
+              <div className="capability-icon"><Building2 size={20} /></div>
+              <h3>Organisations &amp; co-signing</h3>
+              <p>Create team workspaces with dedicated Ed25519 org keys, invite co-signers, and track every signature in an audit log.</p>
             </article>
             <article className="capability-card">
               <div className="capability-icon"><Lock size={20} /></div>
               <h3>Privacy-first public checks</h3>
-              <p>Anyone can verify a PDF without an account. Original paragraph text stays encrypted and private to the document owner.</p>
-            </article>
-            <article className="capability-card">
-              <div className="capability-icon"><Scale size={20} /></div>
-              <h3>Retained key history</h3>
-              <p>Rotate or revoke Ed25519 signing keys anytime. Historical key versions and certificates remain available so older proofs stay verifiable.</p>
+              <p>Anyone can verify a PDF without an account. Original paragraph text stays encrypted and private to authorized owners.</p>
             </article>
           </div>
         </section>
@@ -260,22 +369,31 @@ export function LandingPage() {
         </section>
 
         <section className="landing-cta page-width">
-          <div>
-            <div className="eyebrow">START WITH A SINGLE PDF</div>
+          <div className="landing-cta-copy">
+            <div className="eyebrow">READY WHEN YOU ARE</div>
             <h2>
-              Make the record
+              Stop guessing if a PDF
               <br />
-              easy to trust.
+              was altered.
             </h2>
+            <ul className="landing-cta-points">
+              <li><Check size={15} /> Original PDF bytes stay untouched</li>
+              <li><Check size={15} /> Team workspaces &amp; multi-party co-signing</li>
+              <li><Check size={15} /> Free public verification for clients</li>
+            </ul>
           </div>
           <div className="landing-cta-action">
             <p>
-              Keep the signature, proof and version history together. Inspect changes instead of guessing what
-              happened.
+              Sign your first PDF in under a minute, or drop any signed file to verify its integrity immediately.
             </p>
-            <Link className="button button-secondary" to={user ? '/app/documents/new' : '/register'}>
-              Get started <ArrowUpRight size={16} />
-            </Link>
+            <div className="landing-cta-buttons">
+              <Link className="button button-primary" to={user ? '/app/documents/new' : '/register'}>
+                {user ? 'Sign a PDF' : 'Create free account'} <ArrowUpRight size={16} />
+              </Link>
+              <Link className="button button-secondary" to="/verify">
+                Verify a PDF
+              </Link>
+            </div>
           </div>
         </section>
       </main>
@@ -536,6 +654,7 @@ export function RegisterPage() {
 }
 
 export function VerifyLookupPage() {
+  const location = useLocation();
   const [mode, setMode] = useState<'embedded' | 'lookup'>('embedded');
   const [documentId, setDocumentId] = useState('');
   const [versionId, setVersionId] = useState('');
@@ -545,6 +664,38 @@ export function VerifyLookupPage() {
   const [error, setError] = useState('');
   const { notify } = useToast();
   const navigate = useNavigate();
+  const handoffDoneRef = useRef(false);
+
+  async function runEmbeddedVerify(targetFile: File) {
+    setError('');
+    setBusy(true);
+    try {
+      const form = new FormData();
+      form.append('file', targetFile);
+      const result = await api.documents.verifyEmbedded(form);
+      navigate(`/verify/${result.documentId}/${result.versionId}/results`, {
+        state: { result, file: targetFile, fileName: targetFile.name, embeddedProof: true },
+      });
+    } catch (cause) {
+      setError(errorMessage(cause, 'Could not verify embedded proof in this PDF.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    const state = location.state as { preloadedFile?: File; initialMode?: 'embedded' | 'lookup' } | null;
+    if (state?.initialMode === 'lookup') {
+      setMode('lookup');
+    }
+    const preloaded = state?.preloadedFile;
+    if (preloaded instanceof File && !handoffDoneRef.current) {
+      handoffDoneRef.current = true;
+      setMode('embedded');
+      setFile(preloaded);
+      void runEmbeddedVerify(preloaded);
+    }
+  }, [location.state]);
 
   function chooseFile(next: File | null) {
     setError('');
@@ -584,19 +735,7 @@ export function VerifyLookupPage() {
       setError('Choose a Vault-signed PDF to verify.');
       return;
     }
-    setBusy(true);
-    try {
-      const form = new FormData();
-      form.append('file', file);
-      const result = await api.documents.verifyEmbedded(form);
-      navigate(`/verify/${result.documentId}/${result.versionId}/results`, {
-        state: { result, file, fileName: file.name, embeddedProof: true },
-      });
-    } catch (cause) {
-      setError(errorMessage(cause, 'Could not verify embedded proof in this PDF.'));
-    } finally {
-      setBusy(false);
-    }
+    await runEmbeddedVerify(file);
   }
 
   function submitLookup(event: React.FormEvent) {

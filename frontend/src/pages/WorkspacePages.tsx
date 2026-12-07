@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
+  AlertCircle,
   ArrowDownToLine,
   ArrowRight,
   ArrowUpRight,
   Check,
   CheckCircle2,
+  ChevronDown,
   FileCheck2,
   FilePlus2,
   FileText,
@@ -13,6 +15,7 @@ import {
   Link2,
   LogOut,
   Pencil,
+  PenTool,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -25,7 +28,9 @@ import { useAuth } from '../auth/AuthContext';
 import { useWorkspace } from '../workspace/WorkspaceContext';
 import { api, type ActiveSession, type DocumentVersion, type KeyVersion, type OrgMember, type ProofBundle, type SignatureRequest, type VaultDocument } from '../lib/api';
 import { browserLabel, errorMessage, formatBytes, formatDate, shortId, titleCase } from '../lib/format';
-import { Avatar, Button, CopyButton, EmptyState, Field, LabelChipInput, Modal, Notice, PageHeading, Spinner, Status } from '../components/UI';
+import { Avatar, Button, CopyButton, EmptyState, Field, LabelChipInput, Modal, Notice, PageHeading, Select, Spinner, Status } from '../components/UI';
+import { SettingsSubNav } from '../components/Layouts';
+import { AvatarStudioModal } from '../components/AvatarStudioModal';
 import { ThemeSegmentedControl } from '../components/ThemeToggle';
 import { PdfEvidenceViewer } from '../components/PdfEvidenceViewer';
 import { useFreshAuth } from '../components/useFreshAuth';
@@ -71,34 +76,64 @@ export function DashboardPage() {
   const { activeOrgId, activeOrg } = useWorkspace();
   const docs = useLoad(() => api.documents.list(activeOrgId || undefined), [activeOrgId]);
   const keysState = useLoad(() => api.keys.mine(activeOrgId || undefined), [activeOrgId]);
+  const cosignState = useLoad(() => api.cosign.inbox(), []);
   const health = useLoad<any>(() => api.health(), []);
 
   const documents = docs.data?.documents || [];
   const latest = useMemo(
-    () => [...documents].sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt)).slice(0, 5),
+    () => [...documents].sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt)).slice(0, 6),
     [documents],
   );
   const activeKeys = (keysState.data?.keys || []).filter((k) => k.status === 'active');
   const activeKey = activeKeys[0];
-  const dependencies = health.data?.checks ? (Object.entries(health.data.checks) as [string, any][]) : [];
+  const pendingRequests = useMemo(
+    () => (cosignState.data?.requests || []).filter((r) => r.status === 'pending'),
+    [cosignState.data],
+  );
   const allUp = health.data?.status === 'ok';
+  const greeting = new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening';
 
   return (
     <>
-      <PageHeading
-        eyebrow={activeOrg ? `ORGANISATION · ${activeOrg.name.toUpperCase()}` : 'WORKSPACE'}
-        title={`Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'}, ${user?.name?.split(' ')[0] || 'there'}.`}
-        description={
-          activeOrg
-            ? `Shared documents and proof records for ${activeOrg.name}.`
-            : 'Your documents, signatures and proof records in one place.'
-        }
-        action={
+      <section className="workspace-hero-card" aria-label="Workspace identity">
+        <div className="workspace-hero-left">
+          <Avatar
+            name={activeOrg ? activeOrg.name : user?.name || 'Vault'}
+            src={activeOrg ? activeOrg.logoUrl : user?.avatarUrl}
+            size={52}
+          />
+          <div className="workspace-hero-copy">
+            <div className="workspace-hero-badges">
+              <span className="eyebrow">
+                {activeOrg ? `ORGANISATION · ${activeOrg.role.toUpperCase()}` : 'PERSONAL WORKSPACE'}
+              </span>
+              {user?.isVerified ? (
+                <Status state="ok">Email verified</Status>
+              ) : (
+                <Link to="/app/settings/profile" className="status-action-pill">
+                  <AlertCircle size={13} /> Verify email
+                </Link>
+              )}
+            </div>
+            <h1>
+              Good {greeting}, {user?.name?.split(' ')[0] || 'there'}.
+            </h1>
+            <p>
+              {activeOrg
+                ? `Managing shared PDFs, co-signatures, and Ed25519 keys for ${activeOrg.name}.`
+                : 'Your signed PDFs, cryptographic proofs, and co-signing activity in one place.'}
+            </p>
+          </div>
+        </div>
+        <div className="workspace-hero-actions">
+          <Link className="button button-secondary" to="/verify">
+            <ShieldCheck size={16} /> Verify PDF
+          </Link>
           <Link className="button button-primary" to="/app/documents/new">
             <Plus size={16} /> Sign a PDF
           </Link>
-        }
-      />
+        </div>
+      </section>
 
       {docs.error ? (
         <Notice kind="error">
@@ -117,20 +152,52 @@ export function DashboardPage() {
           </div>
           <div className="stat-card-value">{docs.busy || docs.error ? '—' : documents.length}</div>
           <div className="stat-card-sub">
-            {docs.error
-              ? 'Could not load document count'
-              : documents.length === 1
-                ? '1 record in your library'
-                : `${documents.length} records in your library`}
+            {docs.error ? (
+              'Could not load count'
+            ) : (
+              <>
+                {documents.length === 1 ? '1 record in library' : `${documents.length} records in library`} ·{' '}
+                <Link className="inline-action" to="/app/documents">
+                  View all
+                </Link>
+              </>
+            )}
+          </div>
+        </article>
+
+        <article className={`stat-card ${pendingRequests.length > 0 ? 'stat-card-attention' : ''}`}>
+          <div className="stat-card-top">
+            <span>Pending co-signatures</span>
+            <PenTool size={16} />
+          </div>
+          <div className="stat-card-value">{cosignState.busy ? '—' : pendingRequests.length}</div>
+          <div className="stat-card-sub">
+            {cosignState.busy ? (
+              'Checking inbox…'
+            ) : pendingRequests.length > 0 ? (
+              <>
+                Awaiting your signature ·{' '}
+                <Link className="inline-action" to="/app/requests">
+                  Review queue
+                </Link>
+              </>
+            ) : (
+              <>
+                All caught up ·{' '}
+                <Link className="inline-action" to="/app/requests">
+                  Open inbox
+                </Link>
+              </>
+            )}
           </div>
         </article>
 
         <article className="stat-card">
           <div className="stat-card-top">
-            <span>{activeKeys.length > 1 ? 'Signing keys' : 'Signing key'}</span>
+            <span>{activeKeys.length > 1 ? 'Signing keys' : 'Active signing key'}</span>
             <KeyRound size={16} />
           </div>
-          <div className="stat-card-value" style={{ fontSize: activeKeys.length === 1 ? '1.35rem' : undefined }}>
+          <div className="stat-card-value" style={{ fontSize: activeKeys.length === 1 ? '1.25rem' : undefined }}>
             {keysState.busy
               ? '—'
               : activeKeys.length > 1
@@ -144,94 +211,111 @@ export function DashboardPage() {
               'Checking key status…'
             ) : activeKeys.length > 0 ? (
               <>
-                {activeKeys.length > 1
-                  ? `${activeKeys.slice(0, 2).map(keyDisplayName).join(', ')}${activeKeys.length > 2 ? ` +${activeKeys.length - 2}` : ''}`
-                  : 'Ed25519 active'}{' '}
-                · <Link className="inline-action" to="/app/settings/keys">Manage keys</Link>
+                Ed25519 ready ·{' '}
+                <Link className="inline-action" to="/app/settings/keys">
+                  Manage keys
+                </Link>
               </>
             ) : (
               <>
-                Auto-created on first sign · <Link className="inline-action" to="/app/settings/keys">Create now</Link>
+                Auto-issued on upload ·{' '}
+                <Link className="inline-action" to="/app/settings/keys">
+                  Create key
+                </Link>
               </>
             )}
           </div>
         </article>
-
-        <article className="stat-card">
-          <div className="stat-card-top">
-            <span>Service health</span>
-            <Status state={health.busy ? 'neutral' : allUp ? 'ok' : 'warning'}>
-              {health.busy ? 'Checking' : allUp ? 'Healthy' : health.data?.status === 'degraded' ? 'Degraded' : 'Down'}
-            </Status>
-          </div>
-          <div className="dependency-pills">
-            {dependencies.length ? (
-              dependencies.map(([name, value]) => (
-                <span key={name} className={`dependency-pill ${value.status === 'up' ? 'is-up' : 'is-down'}`}>
-                  {value.status === 'up' ? '●' : '○'} {titleCase(name)}
-                </span>
-              ))
-            ) : (
-              <span className="stat-card-sub">{health.busy ? 'Checking dependencies…' : 'Status unavailable'}</span>
-            )}
-          </div>
-        </article>
       </section>
 
-      <section className="dashboard-section">
-        <div className="section-title-row">
-          <div>
-            <div className="eyebrow">RECENT RECORDS</div>
-            <h2>Your latest documents</h2>
+      <div className="dashboard-main-grid">
+        <section className="dashboard-section">
+          <div className="section-title-row">
+            <div>
+              <div className="eyebrow">RECENT RECORDS</div>
+              <h2>Latest documents</h2>
+            </div>
+            <Link className="text-link" to="/app/documents">
+              All documents <ArrowRight size={15} />
+            </Link>
           </div>
-          <Link className="text-link" to="/app/documents">
-            All documents <ArrowRight size={15} />
-          </Link>
-        </div>
-        {docs.busy ? (
-          <Spinner label="Loading documents" />
-        ) : docs.error ? null : latest.length ? (
-          <div className="document-list">
-            {latest.map((document) => (
-              <DocumentRow key={document.documentId} document={document} />
-            ))}
-          </div>
-        ) : (
-          <EmptyState
-            title="Your vault is ready"
-            description="The first signed PDF becomes the start of your document history."
-            icon={<FileText size={22} />}
-            action={
-              <Link className="button button-primary" to="/app/documents/new">
-                <Plus size={16} /> Sign your first PDF
+          {docs.busy ? (
+            <Spinner label="Loading documents" />
+          ) : docs.error ? null : latest.length ? (
+            <div className="document-list">
+              {latest.map((document) => (
+                <DocumentRow key={document.documentId} document={document} />
+              ))}
+            </div>
+          ) : (
+            <EmptyState
+              title="Your vault is ready"
+              description="The first signed PDF becomes the start of your immutable document history."
+              icon={<FileText size={22} />}
+              action={
+                <Link className="button button-primary" to="/app/documents/new">
+                  <Plus size={16} /> Sign your first PDF
+                </Link>
+              }
+            />
+          )}
+        </section>
+
+        <aside className="dashboard-rail" aria-label="Workspace shortcuts">
+          <section className="rail-card">
+            <div className="rail-card-head">
+              <div>
+                <div className="eyebrow">CO-SIGN QUEUE</div>
+                <h3>Needs your signature</h3>
+              </div>
+              <Link className="inline-action" to="/app/requests">
+                Inbox
               </Link>
-            }
-          />
-        )}
-      </section>
+            </div>
+            {cosignState.busy ? (
+              <Spinner label="Loading requests" />
+            ) : pendingRequests.length ? (
+              <div className="rail-queue-list">
+                {pendingRequests.slice(0, 3).map((req) => (
+                  <Link
+                    key={req.requestId}
+                    to={`/app/documents/${req.documentId}/versions/${req.versionId}`}
+                    className="rail-queue-item"
+                  >
+                    <div>
+                      <strong>{req.documentName || 'Organisation document'}</strong>
+                      <span>From {req.requestedByName}</span>
+                    </div>
+                    <ArrowRight size={15} />
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <p className="rail-empty-copy">No pending co-sign requests right now.</p>
+            )}
+          </section>
 
-      <section className="dashboard-bottom">
-        <div className="dashboard-note">
-          <div className="note-icon">
-            <CheckCircle2 size={19} />
+          <Link to="/verify" className="quick-action-link">
+            <FileCheck2 size={20} />
+            <span>
+              <strong>Verify any PDF</strong>
+              <small>Check an embedded proof or compare against a stored version.</small>
+            </span>
+            <ArrowUpRight size={17} />
+          </Link>
+
+          <div className="service-status-bar">
+            <span className="health-dot" data-state={health.busy ? 'checking' : allUp ? 'ok' : 'degraded'} />
+            <span>
+              {health.busy
+                ? 'Checking API status…'
+                : allUp
+                  ? 'All cryptographic & storage services healthy'
+                  : 'Service status degraded'}
+            </span>
           </div>
-          <div>
-            <h3>Evidence stays with the version</h3>
-            <p>
-              Each signed version has its own proof record. A later upload creates a new version rather than rewriting
-              the old one.
-            </p>
-          </div>
-        </div>
-        <Link to="/verify" className="quick-action-link">
-          <FileCheck2 size={20} />
-          <span>
-            <strong>Verify a document</strong>
-            <small>Check a candidate PDF against a proof record.</small>
-          </span>
-          <ArrowUpRight size={17} />
-        </Link>
-      </section>
+        </aside>
+      </div>
     </>
   );
 }
@@ -296,15 +380,37 @@ function DocumentRow({ document, onDelete }: { document: VaultDocument; onDelete
 }
 
 export function DocumentsPage() {
-  const { activeOrgId, activeOrg } = useWorkspace();
+  const { activeOrgId } = useWorkspace();
   const { data, busy, error, reload } = useLoad(() => api.documents.list(activeOrgId || undefined), [activeOrgId]);
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<'updated_desc' | 'updated_asc' | 'name_asc' | 'versions_desc'>('updated_desc');
+  const [expandedDocIds, setExpandedDocIds] = useState<Record<string, boolean>>({});
+  const [versionsByDoc, setVersionsByDoc] = useState<Record<string, DocumentVersion[]>>({});
+  const [loadingDocIds, setLoadingDocIds] = useState<Record<string, boolean>>({});
+  const [docErrors, setDocErrors] = useState<Record<string, string>>({});
   const [deleteTarget, setDeleteTarget] = useState<VaultDocument | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const fresh = useFreshAuth();
   const { notify } = useToast();
+
+  async function toggleDocument(documentId: string) {
+    const nextOpen = !expandedDocIds[documentId];
+    setExpandedDocIds((prev) => ({ ...prev, [documentId]: nextOpen }));
+    if (nextOpen && !versionsByDoc[documentId] && !loadingDocIds[documentId]) {
+      setLoadingDocIds((prev) => ({ ...prev, [documentId]: true }));
+      setDocErrors((prev) => ({ ...prev, [documentId]: '' }));
+      try {
+        const res = await api.documents.versions(documentId);
+        const sorted = [...(res.versions || [])].sort((a, b) => b.versionNumber - a.versionNumber);
+        setVersionsByDoc((prev) => ({ ...prev, [documentId]: sorted }));
+      } catch (cause) {
+        setDocErrors((prev) => ({ ...prev, [documentId]: errorMessage(cause, 'Could not load versions.') }));
+      } finally {
+        setLoadingDocIds((prev) => ({ ...prev, [documentId]: false }));
+      }
+    }
+  }
 
   async function confirmDeleteDocument() {
     if (!deleteTarget) return;
@@ -360,17 +466,21 @@ export function DocumentsPage() {
           />
         </div>
         <div className="toolbar-right">
-          <select
-            aria-label="Sort documents"
-            className="sort-select"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-          >
-            <option value="updated_desc">Recently updated</option>
-            <option value="updated_asc">Oldest updated</option>
-            <option value="name_asc">Name (A–Z)</option>
-            <option value="versions_desc">Most versions</option>
-          </select>
+          <div style={{ minWidth: '11rem' }}>
+            <Select
+              size="small"
+              align="right"
+              ariaLabel="Sort documents"
+              value={sortBy}
+              onChange={(val) => setSortBy(val as typeof sortBy)}
+              options={[
+                { value: 'updated_desc', label: 'Recently updated' },
+                { value: 'updated_asc', label: 'Oldest updated' },
+                { value: 'name_asc', label: 'Name (A–Z)' },
+                { value: 'versions_desc', label: 'Most versions' },
+              ]}
+            />
+          </div>
           <span className="list-count">
             {filtered.length} {filtered.length === 1 ? 'record' : 'records'}
           </span>
@@ -387,10 +497,122 @@ export function DocumentsPage() {
       {busy ? (
         <Spinner label="Loading your documents" />
       ) : error ? null : filtered.length ? (
-        <div className="document-list">
-          {filtered.map((document) => (
-            <DocumentRow key={document.documentId} document={document} onDelete={setDeleteTarget} />
-          ))}
+        <div className="key-group-list">
+          {filtered.map((document) => {
+            const isOpen = Boolean(expandedDocIds[document.documentId]);
+            const versions = versionsByDoc[document.documentId] || [];
+            const isLoadingVersions = Boolean(loadingDocIds[document.documentId]);
+            const versionError = docErrors[document.documentId];
+            return (
+              <article className={`key-group-card ${isOpen ? 'is-open' : ''}`} key={document.documentId}>
+                <button
+                  type="button"
+                  className="key-group-trigger"
+                  aria-expanded={isOpen}
+                  onClick={() => void toggleDocument(document.documentId)}
+                >
+                  <div className="key-group-left">
+                    <div className="key-group-icon is-active">
+                      <FileText size={18} />
+                    </div>
+                    <div className="key-group-title-wrap">
+                      <div className="key-group-name-row">
+                        <strong>{document.displayName}</strong>
+                      </div>
+                      <div className="key-group-sub">
+                        <code>{shortId(document.documentId)}</code>
+                        <span>·</span>
+                        <span>Updated {formatDate(document.updatedAt)}</span>
+                        <span>·</span>
+                        <span>
+                          {document.latestVersionNumber}{' '}
+                          {document.latestVersionNumber === 1 ? 'version' : 'versions'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="key-group-right">
+                    <Status state="ok">Latest · v{document.latestVersionNumber.toString().padStart(2, '0')}</Status>
+                    <ChevronDown size={17} className={`key-group-chevron ${isOpen ? 'is-open' : ''}`} />
+                  </div>
+                </button>
+
+                {isOpen ? (
+                  <div className="key-group-body">
+                    <div className="key-group-toolbar">
+                      <div className="key-group-id-bar">
+                        <span>Document ID</span>
+                        <code>{document.documentId}</code>
+                        <CopyButton value={document.documentId} label="Copy document ID" toastMessage="Document ID copied" />
+                      </div>
+                      <div className="key-current-actions">
+                        <Link to={`/app/documents/${document.documentId}`} className="button button-quiet button-small">
+                          Open record <ArrowRight size={14} />
+                        </Link>
+                        <Link
+                          to={`/app/documents/new?documentId=${document.documentId}`}
+                          className="button button-secondary button-small"
+                        >
+                          <Plus size={14} /> New version
+                        </Link>
+                        <Button variant="danger" size="small" onClick={() => setDeleteTarget(document)}>
+                          <Trash2 size={14} /> Delete
+                        </Button>
+                      </div>
+                    </div>
+
+                    {isLoadingVersions ? (
+                      <Spinner label="Loading versions" />
+                    ) : versionError ? (
+                      <Notice kind="error">{versionError}</Notice>
+                    ) : versions.length ? (
+                      <div className="key-versions-list">
+                        {versions.map((ver) => (
+                          <div className="key-version-item" key={ver.versionId}>
+                            <div className="key-version-main">
+                              <span className="key-version-pill">v{ver.versionNumber.toString().padStart(2, '0')}</span>
+                              <Status state={ver.versionNumber === document.latestVersionNumber ? 'ok' : 'neutral'}>
+                                {ver.versionNumber === document.latestVersionNumber ? 'Latest' : 'Archived'}
+                              </Status>
+                              <div className="key-version-dates">
+                                <span>Signed {formatDate(ver.createdAt, true)}</span>
+                                <span>· {formatBytes(ver.sizeBytes)}</span>
+                              </div>
+                            </div>
+                            <div className="key-version-actions">
+                              <CopyButton
+                                value={`${window.location.origin}/verify/${document.documentId}/${ver.versionId}`}
+                                label="Copy verification link"
+                                toastMessage="Verification link copied"
+                              />
+                              <Link
+                                to={`/proof/${document.documentId}/${ver.versionId}`}
+                                className="button button-quiet button-small"
+                              >
+                                Proof
+                              </Link>
+                              <Link
+                                to={`/verify/${document.documentId}/${ver.versionId}`}
+                                className="button button-quiet button-small"
+                              >
+                                Verify
+                              </Link>
+                              <Link
+                                to={`/app/documents/${document.documentId}/versions/${ver.versionId}`}
+                                className="button button-secondary button-small"
+                              >
+                                Inspect <ArrowRight size={14} />
+                              </Link>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </article>
+            );
+          })}
         </div>
       ) : (
         <EmptyState
@@ -611,19 +833,17 @@ export function UploadPage() {
           ) : (
             <div className="field">
               <label htmlFor="existing-document-select">Target document</label>
-              <select
+              <Select
                 id="existing-document-select"
                 value={selectedDocId}
-                onChange={(e) => setSelectedDocId(e.target.value)}
-                required
-              >
-                <option value="">Select a document…</option>
-                {documents.map((doc) => (
-                  <option key={doc.documentId} value={doc.documentId}>
-                    {doc.displayName} (v{doc.latestVersionNumber})
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedDocId}
+                placeholder="Select a document…"
+                options={documents.map((doc) => ({
+                  value: doc.documentId,
+                  label: doc.displayName,
+                  sublabel: `Latest v${doc.latestVersionNumber}`,
+                }))}
+              />
               <small className="field-hint">
                 Appends an immutable new version to this document's history.
               </small>
@@ -667,18 +887,16 @@ export function UploadPage() {
           {activeKeys.length > 0 ? (
             <div className="field">
               <label htmlFor="signing-key-select">Signing key</label>
-              <select
+              <Select
                 id="signing-key-select"
                 value={selectedKeyId}
-                onChange={(e) => setSelectedKeyId(e.target.value)}
-              >
-                {activeKeys.map((k) => (
-                  <option key={k.keyId} value={k.keyId}>
-                    {keyDisplayName(k)}
-                    {k.tags?.length ? ` (${k.tags.join(', ')})` : ''}
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedKeyId}
+                options={activeKeys.map((k) => ({
+                  value: k.keyId,
+                  label: keyDisplayName(k),
+                  sublabel: k.tags?.length ? k.tags.join(', ') : `Ed25519 · v${k.keyVersion}`,
+                }))}
+              />
               <small className="field-hint">
                 Choose which active Ed25519 key signs this document proof.{' '}
                 <Link className="inline-action" to="/app/settings/keys">
@@ -686,6 +904,14 @@ export function UploadPage() {
                 </Link>
               </small>
             </div>
+          ) : !keysState.busy ? (
+            <Notice kind="warning">
+              No active signing key in this workspace yet. Vault will provision one automatically on upload, or you can{' '}
+              <Link className="inline-action" to="/app/settings/keys">
+                create a named key first
+              </Link>
+              .
+            </Notice>
           ) : null}
 
           <div className="upload-requirements">
@@ -855,27 +1081,37 @@ export function DocumentDetailPage() {
           <CopyButton value={documentId} label="Copy document ID" toastMessage="Document ID copied" />
         </div>
       </div>
-      <PageHeading
-        eyebrow="DOCUMENT HISTORY"
-        title={newest ? documentName : 'Document details'}
-        description="Versions are kept as separate signed records. The history is append-only."
-        action={
-          <>
-            <Button
-              variant="danger"
-              onClick={() => {
-                setDeleteError('');
-                setDeleteDocOpen(true);
-              }}
-            >
-              <Trash2 size={16} /> Delete document
-            </Button>
-            <Link className="button button-primary" to={`/app/documents/new?documentId=${documentId}`}>
-              <Plus size={16} /> Add version
-            </Link>
-          </>
-        }
-      />
+
+      <section className="workspace-hero-card">
+        <div className="workspace-hero-left">
+          <div className="doc-hero-icon">
+            <FileText size={24} />
+          </div>
+          <div className="workspace-hero-copy">
+            <div className="workspace-hero-badges">
+              <span className="eyebrow">DOCUMENT RECORD</span>
+              {newest ? <Status state="ok">Latest · v{newest.versionNumber.toString().padStart(2, '0')}</Status> : null}
+            </div>
+            <h1>{newest ? documentName : 'Document details'}</h1>
+            <p>Each version is signed separately with its own immutable proof record and verification link.</p>
+          </div>
+        </div>
+        <div className="workspace-hero-actions">
+          <Button
+            variant="danger"
+            onClick={() => {
+              setDeleteError('');
+              setDeleteDocOpen(true);
+            }}
+          >
+            <Trash2 size={15} /> Delete document
+          </Button>
+          <Link className="button button-primary" to={`/app/documents/new?documentId=${documentId}`}>
+            <Plus size={15} /> Add version
+          </Link>
+        </div>
+      </section>
+
       {error ? <Notice kind="error">{error}</Notice> : null}
       {busy ? (
         <Spinner label="Loading version history" />
@@ -888,67 +1124,84 @@ export function DocumentDetailPage() {
                 {versions.length} {versions.length === 1 ? 'version' : 'versions'}
               </h2>
             </div>
-            <span className="record-muted">NEWEST FIRST</span>
+            <span className="list-count">Newest first</span>
           </div>
-          <div className="version-timeline">
+          <div className="doc-version-list">
             {versions.map((version, index) => (
-              <article className="version-timeline-item" key={version.versionId}>
-                <div className="timeline-marker">{index === 0 ? <Check size={14} /> : version.versionNumber}</div>
-                <div className="version-timeline-content">
-                  <div className="version-title-line">
-                    <h3>Version {version.versionNumber}</h3>
-                    {index === 0 ? <Status state="ok">Latest version</Status> : null}
-                    {version.profileDowngraded ? <Status state="warning">Strict profile</Status> : null}
+              <article className={`doc-version-card ${index === 0 ? 'is-latest' : ''}`} key={version.versionId}>
+                <div className="doc-version-card-head">
+                  <div className="doc-version-title-group">
+                    <span className="key-version-pill">v{version.versionNumber.toString().padStart(2, '0')}</span>
+                    <strong>Version {version.versionNumber}</strong>
+                    {index === 0 ? <Status state="ok">Latest</Status> : <Status state="neutral">Archived</Status>}
+                    {version.profileDowngraded ? <Status state="warning">Strict mode</Status> : null}
                     {version.labels?.map((lbl) => (
                       <span key={lbl} className="label-chip is-readonly">
                         {lbl}
                       </span>
                     ))}
                   </div>
-                  <span className="version-date">{formatDate(version.createdAt, true)}</span>
-                  <div className="version-meta">
+                  <div className="doc-version-meta">
+                    <span>{formatDate(version.createdAt, true)}</span>
+                    <span>·</span>
                     <span>{formatBytes(version.sizeBytes)}</span>
-                    <span>{titleCase(version.profile)}</span>
-                    <span>{version.storageAvailable ? 'Original available' : 'Original unavailable'}</span>
+                    <span>·</span>
+                    <span>{version.storageAvailable ? 'Original PDF stored' : 'Original unavailable'}</span>
                   </div>
-                  <div className="version-hash">
-                    <span>SHA-256</span>
-                    <code>{version.sha256}</code>
-                    <CopyButton value={version.sha256} label="Copy SHA-256" toastMessage="SHA-256 hash copied" />
+                </div>
+
+                <div className="doc-version-fields">
+                  <div className="doc-version-field">
+                    <span className="doc-version-field-label">File Fingerprint (SHA-256)</span>
+                    <div className="doc-version-field-val">
+                      <code>{version.sha256}</code>
+                      <CopyButton value={version.sha256} label="Copy SHA-256" toastMessage="SHA-256 hash copied" />
+                    </div>
                   </div>
-                  <div className="version-hash">
-                    <span>VERIFY LINK</span>
-                    <code style={{ flex: 1, minWidth: 0, wordBreak: 'break-all' }}>
-                      {`${window.location.origin}/verify/${documentId}/${version.versionId}`}
-                    </code>
-                    <CopyButton
-                      value={`${window.location.origin}/verify/${documentId}/${version.versionId}`}
-                      label="Copy verification link"
-                      toastMessage="Verification link copied"
-                    />
+                  <div className="doc-version-field">
+                    <span className="doc-version-field-label">Shareable Verification Link</span>
+                    <div className="doc-version-field-val">
+                      <code>{`${window.location.origin}/verify/${documentId}/${version.versionId}`}</code>
+                      <CopyButton
+                        value={`${window.location.origin}/verify/${documentId}/${version.versionId}`}
+                        label="Copy verification link"
+                        toastMessage="Verification link copied"
+                      />
+                    </div>
                   </div>
-                  <div style={{ display: 'flex', gap: '1.25rem', flexWrap: 'wrap', marginTop: '0.25rem' }}>
-                    <Link className="text-link" to={`/app/documents/${documentId}/versions/${version.versionId}`}>
-                      Open version <ArrowRight size={15} />
-                    </Link>
-                    <Link className="text-link" to={`/verify/${documentId}/${version.versionId}`}>
-                      Verify candidate <ArrowRight size={15} />
-                    </Link>
-                    <Link className="text-link" to={`/proof/${documentId}/${version.versionId}`}>
-                      Public proof <ArrowUpRight size={15} />
-                    </Link>
-                    <button
-                      type="button"
-                      className="text-link"
-                      style={{ color: 'var(--danger)' }}
-                      onClick={() => {
-                        setDeleteError('');
-                        setDeleteVersionTarget(version);
-                      }}
+                </div>
+
+                <div className="doc-version-actions">
+                  <div className="doc-version-actions-left">
+                    <Link
+                      className="button button-secondary button-small"
+                      to={`/app/documents/${documentId}/versions/${version.versionId}`}
                     >
-                      <Trash2 size={15} /> Delete version
-                    </button>
+                      Inspect version <ArrowRight size={14} />
+                    </Link>
+                    <Link
+                      className="button button-quiet button-small"
+                      to={`/verify/${documentId}/${version.versionId}`}
+                    >
+                      Verify PDF <ArrowRight size={14} />
+                    </Link>
+                    <Link
+                      className="button button-quiet button-small"
+                      to={`/proof/${documentId}/${version.versionId}`}
+                    >
+                      Public proof <ArrowUpRight size={14} />
+                    </Link>
                   </div>
+                  <Button
+                    variant="danger"
+                    size="small"
+                    onClick={() => {
+                      setDeleteError('');
+                      setDeleteVersionTarget(version);
+                    }}
+                  >
+                    <Trash2 size={14} /> Delete version
+                  </Button>
                 </div>
               </article>
             ))}
@@ -1433,21 +1686,22 @@ export function VersionDetailPage() {
               <p>Invite teammates in this organisation to add their personal Ed25519 signature to this version.</p>
               <form className="form-stack" onSubmit={sendCosignRequest} style={{ marginTop: '0.5rem' }}>
                 <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                  <select
-                    className="sort-select"
-                    value={cosignIdentifier}
-                    onChange={(e) => setCosignIdentifier(e.target.value)}
-                    aria-label="Select organisation member"
-                  >
-                    <option value="">Select an org member…</option>
-                    {orgMembers
-                      .filter((m) => m.userId !== user?.userId)
-                      .map((m) => (
-                        <option key={m.userId} value={m.userId}>
-                          {m.name} (@{m.tag})
-                        </option>
-                      ))}
-                  </select>
+                  <div style={{ minWidth: '13.5rem' }}>
+                    <Select
+                      size="small"
+                      ariaLabel="Select organisation member"
+                      value={cosignIdentifier}
+                      onChange={setCosignIdentifier}
+                      placeholder="Select an org member…"
+                      options={orgMembers
+                        .filter((m) => m.userId !== user?.userId)
+                        .map((m) => ({
+                          value: m.userId,
+                          label: m.name,
+                          sublabel: `@${m.tag}`,
+                        }))}
+                    />
+                  </div>
                   <input
                     style={{ flex: 1, minWidth: 180 }}
                     placeholder="Optional note (e.g. Please review & sign)"
@@ -1533,7 +1787,34 @@ export function KeysPage() {
   const { activeOrgId, activeOrg } = useWorkspace();
   const state = useLoad(() => api.keys.mine(activeOrgId || undefined), [activeOrgId]);
   const keys = state.data?.keys || [];
-  const activeKeys = keys.filter((key) => key.status === 'active');
+
+  const keyGroups = useMemo(() => {
+    const map = new Map<string, KeyVersion[]>();
+    for (const k of keys) {
+      const list = map.get(k.keyId) || [];
+      list.push(k);
+      map.set(k.keyId, list);
+    }
+    return Array.from(map.entries())
+      .map(([keyId, versions]) => {
+        const sorted = [...versions].sort((a, b) => b.keyVersion - a.keyVersion);
+        const active = sorted.find((v) => v.status === 'active') || null;
+        const latest = active || sorted[0];
+        return {
+          keyId,
+          latest,
+          active,
+          versions: sorted,
+        };
+      })
+      .sort((a, b) => {
+        if (Boolean(a.active) !== Boolean(b.active)) return a.active ? -1 : 1;
+        return +new Date(b.latest.createdAt) - +new Date(a.latest.createdAt);
+      });
+  }, [keys]);
+
+  const activeCount = keyGroups.filter((g) => Boolean(g.active)).length;
+  const [expandedKeyIds, setExpandedKeyIds] = useState<Record<string, boolean>>({});
   const [modal, setModal] = useState<'create' | 'edit' | 'rotate' | 'revoke' | null>(null);
   const [targetKey, setTargetKey] = useState<KeyVersion | null>(null);
   const [keyName, setKeyName] = useState('');
@@ -1547,6 +1828,10 @@ export function KeysPage() {
   const [bundleError, setBundleError] = useState('');
   const fresh = useFreshAuth();
   const { notify } = useToast();
+
+  function toggleExpanded(keyId: string) {
+    setExpandedKeyIds((prev) => ({ ...prev, [keyId]: !prev[keyId] }));
+  }
 
   function openCreateModal() {
     setTargetKey(null);
@@ -1646,10 +1931,11 @@ export function KeysPage() {
 
   return (
     <>
+      <SettingsSubNav />
       <PageHeading
-        eyebrow="ACCOUNT SECURITY"
+        eyebrow={activeOrg ? `ORGANISATION KEYS · ${activeOrg.name.toUpperCase()}` : 'ACCOUNT SECURITY'}
         title="Signing keys"
-        description="Manage multiple Ed25519 signing keys with custom names and tags. Retired and revoked versions are retained so older proofs can still be checked."
+        description="Click any signing key to inspect its versions, rotate keys safely, or view public verification bundles."
         action={
           <Button onClick={openCreateModal} disabled={state.busy}>
             <Plus size={16} />
@@ -1660,152 +1946,147 @@ export function KeysPage() {
       {error ? <Notice kind="error">{error}</Notice> : null}
       {message ? <Notice kind="success">{message}</Notice> : null}
       {state.error ? <Notice kind="error">{state.error}</Notice> : null}
+      {bundleError ? <Notice kind="error">{bundleError}</Notice> : null}
 
       <section className="dashboard-section">
         <div className="section-title-row">
           <div>
-            <div className="eyebrow">ACTIVE SIGNING KEYS</div>
-            <h2>Ready to sign</h2>
+            <div className="eyebrow">KEY INVENTORY</div>
+            <h2>
+              {state.busy
+                ? 'Your signing keys'
+                : `${keyGroups.length} ${keyGroups.length === 1 ? 'signing key' : 'signing keys'}`}
+            </h2>
           </div>
           {!state.busy && !state.error ? (
             <span className="list-count">
-              {activeKeys.length} {activeKeys.length === 1 ? 'active key' : 'active keys'}
+              {activeCount} active · {keys.length} total {keys.length === 1 ? 'version' : 'versions'}
             </span>
           ) : null}
         </div>
+
         {state.busy ? (
-          <section className="key-current">
-            <Spinner label="Loading key records" />
-          </section>
-        ) : state.error ? null : activeKeys.length > 0 ? (
-          <div className="key-active-list">
-            {activeKeys.map((key) => (
-              <section className="key-current" key={key.keyId}>
-                <div className="key-current-heading">
-                  <div className="eyebrow">ACTIVE SIGNING KEY</div>
-                  <Status state="ok">Active</Status>
-                </div>
-                <div className="key-version-large">{keyDisplayName(key)}</div>
-                {key.tags?.length ? (
-                  <div className="label-chip-row" style={{ marginTop: '-0.25rem' }}>
-                    {key.tags.map((tag) => (
-                      <span key={tag} className="label-chip is-readonly">
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-                <div className="key-id-line">
-                  <span>Key ID</span>
-                  <code style={{ flex: 1 }}>{key.keyId}</code>
-                  <CopyButton value={key.keyId} label="Copy key ID" toastMessage="Key ID copied" />
-                </div>
-                <div className="key-current-foot">
-                  <div>
-                    <span>Created</span>
-                    <strong>{formatDate(key.createdAt, true)}</strong>
-                  </div>
-                  <div>
-                    <span>Algorithm</span>
-                    <strong>Ed25519</strong>
-                  </div>
-                  <div>
-                    <span>Revision</span>
-                    <strong>v{key.keyVersion.toString().padStart(2, '0')}</strong>
-                  </div>
-                  <div className="key-current-actions">
-                    <Button variant="secondary" size="small" onClick={() => openEditModal(key)}>
-                      <Pencil size={14} /> Edit
-                    </Button>
-                    <Button variant="secondary" size="small" onClick={() => openRotateModal(key)}>
-                      <RefreshCw size={14} /> Rotate
-                    </Button>
-                    <Button variant="danger" size="small" onClick={() => openRevokeModal(key)}>
-                      Revoke
-                    </Button>
-                  </div>
-                </div>
-              </section>
-            ))}
+          <Spinner label="Loading signing keys" />
+        ) : state.error ? null : keyGroups.length > 0 ? (
+          <div className="key-group-list">
+            {keyGroups.map(({ keyId, latest, active, versions }) => {
+              const isOpen = Boolean(expandedKeyIds[keyId]);
+              return (
+                <article className={`key-group-card ${isOpen ? 'is-open' : ''}`} key={keyId}>
+                  <button
+                    type="button"
+                    className="key-group-trigger"
+                    aria-expanded={isOpen}
+                    onClick={() => toggleExpanded(keyId)}
+                  >
+                    <div className="key-group-left">
+                      <div className={`key-group-icon ${active ? 'is-active' : ''}`}>
+                        <KeyRound size={18} />
+                      </div>
+                      <div className="key-group-title-wrap">
+                        <div className="key-group-name-row">
+                          <strong>{keyDisplayName(latest)}</strong>
+                          {latest.tags?.map((tag) => (
+                            <span key={tag} className="label-chip is-readonly">
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                        <div className="key-group-sub">
+                          <code>{shortId(keyId)}</code>
+                          <span>·</span>
+                          <span>Ed25519</span>
+                          <span>·</span>
+                          <span>
+                            {versions.length} {versions.length === 1 ? 'version' : 'versions'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="key-group-right">
+                      <Status state={active ? 'ok' : latest.status === 'revoked' ? 'danger' : 'neutral'}>
+                        {active
+                          ? `Active · v${active.keyVersion.toString().padStart(2, '0')}`
+                          : `${titleCase(latest.status)} · v${latest.keyVersion.toString().padStart(2, '0')}`}
+                      </Status>
+                      <ChevronDown size={17} className={`key-group-chevron ${isOpen ? 'is-open' : ''}`} />
+                    </div>
+                  </button>
+
+                  {isOpen ? (
+                    <div className="key-group-body">
+                      <div className="key-group-toolbar">
+                        <div className="key-group-id-bar">
+                          <span>Full Key ID</span>
+                          <code>{keyId}</code>
+                          <CopyButton value={keyId} label="Copy key ID" toastMessage="Key ID copied" />
+                        </div>
+                        {active ? (
+                          <div className="key-current-actions">
+                            <Button variant="secondary" size="small" onClick={() => openEditModal(active)}>
+                              <Pencil size={14} /> Edit
+                            </Button>
+                            <Button variant="secondary" size="small" onClick={() => openRotateModal(active)}>
+                              <RefreshCw size={14} /> Rotate
+                            </Button>
+                            <Button variant="danger" size="small" onClick={() => openRevokeModal(active)}>
+                              Revoke
+                            </Button>
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <div className="key-versions-list">
+                        {versions.map((ver) => (
+                          <div className="key-version-item" key={`${ver.keyId}-${ver.keyVersion}`}>
+                            <div className="key-version-main">
+                              <span className="key-version-pill">v{ver.keyVersion.toString().padStart(2, '0')}</span>
+                              <Status
+                                state={ver.status === 'active' ? 'ok' : ver.status === 'revoked' ? 'danger' : 'neutral'}
+                              >
+                                {titleCase(ver.status)}
+                              </Status>
+                              <div className="key-version-dates">
+                                <span>Created {formatDate(ver.createdAt, true)}</span>
+                                {ver.retiredAt ? <span>· Retired {formatDate(ver.retiredAt)}</span> : null}
+                                {ver.revokedAt ? <span>· Revoked {formatDate(ver.revokedAt)}</span> : null}
+                              </div>
+                            </div>
+                            <div className="key-version-actions">
+                              {ver.publicKey ? <code className="key-preview">{ver.publicKey.slice(0, 22)}…</code> : null}
+                              <Button
+                                variant="secondary"
+                                size="small"
+                                onClick={() => inspectPublicBundle(ver)}
+                                loading={bundleBusy === `${ver.keyId}:${ver.keyVersion}`}
+                              >
+                                Public bundle
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
           </div>
         ) : (
-          <section className="key-current">
-            <div className="key-current-heading">
-              <div className="eyebrow">ACTIVE SIGNING KEYS</div>
-              <Status state="warning">No active key</Status>
-            </div>
-            <div className="no-key-state">
-              <p>
-                No signing key has been created yet. Your first signed PDF can create one automatically, or use
-                <strong> Create signing key</strong> above to create and name one now.
-              </p>
-            </div>
-          </section>
+          <EmptyState
+            title="No signing keys yet"
+            description="Create a named Ed25519 signing key now, or Vault will issue one automatically when you sign your first PDF."
+            icon={<KeyRound size={22} />}
+            action={
+              <Button onClick={openCreateModal}>
+                <Plus size={16} /> Create signing key
+              </Button>
+            }
+          />
         )}
       </section>
 
-      <section className="dashboard-section">
-        <div className="section-title-row">
-          <div>
-            <div className="eyebrow">KEY HISTORY</div>
-            <h2>All key versions</h2>
-          </div>
-          <span className="list-count">{keys.length} versions</span>
-        </div>
-        {keys.length ? (
-          <div className="key-list">
-            {keys.map((key) => (
-              <article className="key-row" key={`${key.keyId}-${key.keyVersion}`}>
-                <div className="key-row-version">{keyDisplayName(key)}</div>
-                <div className="key-row-main">
-                  <strong>{key.keyId}</strong>
-                  <span>
-                    Added {formatDate(key.createdAt, true)} · Rev {key.keyVersion}
-                  </span>
-                  {key.publicKey ? <code className="key-preview">{key.publicKey.slice(0, 26)}…</code> : null}
-                  {key.tags?.length ? (
-                    <div className="label-chip-row" style={{ marginTop: '0.25rem' }}>
-                      {key.tags.map((tag) => (
-                        <span key={tag} className="label-chip is-readonly">
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-                <div className="key-row-status">
-                  <Status
-                    state={key.status === 'active' ? 'ok' : key.status === 'revoked' ? 'danger' : 'neutral'}
-                  >
-                    {titleCase(key.status)}
-                  </Status>
-                  {key.retiredAt ? (
-                    <small>Retired {formatDate(key.retiredAt)}</small>
-                  ) : key.revokedAt ? (
-                    <small>Revoked {formatDate(key.revokedAt)}</small>
-                  ) : null}
-                  <Button
-                    variant="secondary"
-                    size="small"
-                    onClick={() => inspectPublicBundle(key)}
-                    loading={bundleBusy === `${key.keyId}:${key.keyVersion}`}
-                  >
-                    Public bundle
-                  </Button>
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : !state.busy && !state.error ? (
-          <EmptyState
-            title="No key versions"
-            description="The first document signature will create a signing key."
-            icon={<KeyRound size={22} />}
-          />
-        ) : null}
-      </section>
-
-      {bundleError ? <Notice kind="error">{bundleError}</Notice> : null}
       {publicBundle ? (
         <Modal
           title="Public key bundle"
@@ -1906,14 +2187,15 @@ export function KeysPage() {
               </Notice>
               <div className="field">
                 <label htmlFor="revoke-reason">Reason</label>
-                <select
+                <Select
                   id="revoke-reason"
                   value={reason}
-                  onChange={(e) => setReason(e.target.value as typeof reason)}
-                >
-                  <option value="other">Other / routine rotation</option>
-                  <option value="suspected_compromise">Suspected compromise</option>
-                </select>
+                  onChange={(val) => setReason(val as typeof reason)}
+                  options={[
+                    { value: 'other', label: 'Other / routine rotation' },
+                    { value: 'suspected_compromise', label: 'Suspected compromise' },
+                  ]}
+                />
               </div>
             </>
           )}
@@ -1925,7 +2207,8 @@ export function KeysPage() {
 }
 
 export function ProfilePage() {
-  const { user, updateUser } = useAuth();
+  const { user, updateUser, signOutAll, changePassword: changeAccountPassword } = useAuth();
+  const navigate = useNavigate();
   const [name, setName] = useState(user?.name || '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -1939,6 +2222,15 @@ export function ProfilePage() {
   const [expiresSecondsLeft, setExpiresSecondsLeft] = useState(0);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState('');
+  const [avatarStudioOpen, setAvatarStudioOpen] = useState(false);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwError, setPwError] = useState('');
+  const [pwSuccess, setPwSuccess] = useState('');
+  const [showConfirm, setShowConfirm] = useState(false);
   const { notify } = useToast();
 
   useEffect(() => {
@@ -1957,6 +2249,7 @@ export function ProfilePage() {
     try {
       const res = await api.users.uploadAvatar(file);
       updateUser(res.user);
+      setAvatarStudioOpen(false);
       notify('Avatar updated', 'success');
     } catch (cause) {
       setAvatarError(errorMessage(cause, 'Could not upload avatar.'));
@@ -2040,268 +2333,269 @@ export function ProfilePage() {
     }
   }
 
-  return (
-    <>
-      <PageHeading
-        eyebrow="ACCOUNT"
-        title="Profile & appearance"
-        description="Manage your public identity and interface preferences."
-      />
-      <div className="settings-two-col">
-        <section className="settings-panel">
-          <div className="eyebrow">IDENTITY</div>
-          <h2>Public profile</h2>
-          <p>Details attached to your signed document records.</p>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
-            <Avatar name={user?.name || 'Vault'} src={user?.avatarUrl} size={56} />
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-              <label className="button button-secondary button-small" style={{ cursor: avatarBusy ? 'wait' : 'pointer' }}>
-                {avatarBusy ? 'Uploading…' : user?.avatarUrl ? 'Change avatar' : 'Upload avatar'}
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  style={{ display: 'none' }}
-                  disabled={avatarBusy}
-                  onChange={(e) => {
-                    const next = e.target.files?.[0] || null;
-                    e.target.value = '';
-                    void handleAvatarChange(next);
-                  }}
-                />
-              </label>
-              {user?.avatarUrl ? (
-                <Button variant="quiet" size="small" onClick={() => void handleAvatarRemove()} loading={avatarBusy}>
-                  Remove
-                </Button>
-              ) : null}
-            </div>
-          </div>
-          {avatarError ? <Notice kind="error">{avatarError}</Notice> : null}
-          <form className="form-stack" onSubmit={submit}>
-            <Field
-              label="Display name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-              maxLength={100}
-              hint="This is the name shown with your account."
-            />
-            <Field
-              label="Vault tag"
-              value={user?.tag || ''}
-              disabled
-              hint="Your tag is permanent and cannot be changed through the current API."
-            />
-            <Field
-              label="Email address"
-              value={user?.email || ''}
-              disabled
-              hint="Email changes are not available through the current API."
-            />
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: '0.84rem', color: 'var(--mut)' }}>Email verification</span>
-              <Status state={user?.isVerified ? 'ok' : 'warning'}>
-                {user?.isVerified ? 'Verified' : 'Unverified'}
-              </Status>
-            </div>
-            {error ? <Notice kind="error">{error}</Notice> : null}
-            {success ? <Notice kind="success">{success}</Notice> : null}
-            <Button type="submit" loading={busy} disabled={!name.trim() || name.trim() === user?.name}>
-              Save changes
-            </Button>
-          </form>
-          {!user?.isVerified ? (
-            <div style={{ marginTop: '1.5rem', paddingTop: '1.25rem', borderTop: '1px solid var(--line)' }}>
-              <div className="eyebrow">EMAIL VERIFICATION</div>
-              <h3 style={{ margin: '0.25rem 0 0.4rem', fontSize: '1rem' }}>Verify your email with OTP</h3>
-              <p style={{ margin: '0 0 0.9rem', fontSize: '0.85rem', color: 'var(--mut)' }}>
-                Enter the 6-digit code sent to <strong>{user?.email}</strong>, or request a new code below.
-              </p>
-              <form className="form-stack" onSubmit={verifyOtp}>
-                <Field
-                  label="6-digit verification code"
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  placeholder="123456"
-                  maxLength={6}
-                  required
-                />
-                {otpError ? <Notice kind="error">{otpError}</Notice> : null}
-                {otpSent ? (
-                  <Notice kind={expiresSecondsLeft > 0 ? 'success' : 'warning'}>
-                    {expiresSecondsLeft > 0 ? (
-                      <>
-                        A 6-digit verification code has been sent to your email. Expires in{' '}
-                        <strong>
-                          {String(Math.floor(expiresSecondsLeft / 60)).padStart(2, '0')}:
-                          {String(expiresSecondsLeft % 60).padStart(2, '0')}
-                        </strong>
-                        .
-                      </>
-                    ) : (
-                      'Your verification code has expired. Request a new code below.'
-                    )}
-                  </Notice>
-                ) : null}
-                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                  <Button type="submit" loading={otpVerifyBusy} disabled={otp.trim().length !== 6}>
-                    Verify email
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    onClick={() => void sendOtp()}
-                    loading={otpSendBusy}
-                    disabled={resendSecondsLeft > 0}
-                  >
-                    {resendSecondsLeft > 0
-                      ? `Resend code (${resendSecondsLeft}s)`
-                      : otpSent
-                        ? 'Resend code'
-                        : 'Send code'}
-                  </Button>
-                </div>
-              </form>
-            </div>
-          ) : null}
-        </section>
-
-        <section className="settings-panel">
-          <div className="eyebrow">PREFERENCES</div>
-          <h2>Appearance</h2>
-          <p>Choose how Vault looks in this browser. System follows your OS color scheme automatically.</p>
-          <div className="field">
-            <label>Color theme</label>
-            <ThemeSegmentedControl />
-          </div>
-        </section>
-      </div>
-    </>
-  );
-}
-
-export function SecurityPage() {
-  const { signOutAll, changePassword: changeAccountPassword } = useAuth();
-  const navigate = useNavigate();
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
-  const [showConfirm, setShowConfirm] = useState(false);
-  const { notify } = useToast();
-
   async function changePassword(event: React.FormEvent) {
     event.preventDefault();
-    setError('');
-    setSuccess('');
+    setPwError('');
+    setPwSuccess('');
     if (newPassword !== confirmPassword) {
-      setError('The new passwords do not match.');
+      setPwError('The new passwords do not match.');
       return;
     }
-    setBusy(true);
+    setPwBusy(true);
     try {
       await changeAccountPassword(currentPassword, newPassword);
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      setSuccess('Password updated. Other sessions have been signed out.');
+      setPwSuccess('Password updated. Other sessions have been signed out.');
       notify('Password updated', 'success');
     } catch (cause) {
-      setError(errorMessage(cause));
+      setPwError(errorMessage(cause));
     } finally {
-      setBusy(false);
+      setPwBusy(false);
     }
   }
 
   async function endAllSessions() {
-    setBusy(true);
-    setError('');
+    setPwBusy(true);
+    setPwError('');
     try {
       await signOutAll();
       navigate('/login', { replace: true });
     } catch (cause) {
-      setError(errorMessage(cause));
+      setPwError(errorMessage(cause));
     } finally {
-      setBusy(false);
+      setPwBusy(false);
       setShowConfirm(false);
     }
   }
 
   return (
     <>
-      <PageHeading
-        eyebrow="ACCOUNT SECURITY"
-        title="Security"
-        description="Change your password or end every active session."
-      />
-      <div className="settings-two-col">
-        <section className="settings-panel">
-          <div className="eyebrow">PASSWORD</div>
-          <h2>Change password</h2>
-          <p>Use a unique password. Your current session will be refreshed and all other sessions will be signed out.</p>
-          <form className="form-stack" onSubmit={changePassword}>
-            <Field
-              label="Current password"
-              type="password"
-              autoComplete="current-password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              required
-            />
-            <Field
-              label="New password"
-              type="password"
-              autoComplete="new-password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              minLength={8}
-              maxLength={128}
-              required
-              hint="8–128 characters, with a letter, a number and a special character."
-            />
-            <Field
-              label="Confirm new password"
-              type="password"
-              autoComplete="new-password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              required
-            />
-            {error ? <Notice kind="error">{error}</Notice> : null}
-            {success ? <Notice kind="success">{success}</Notice> : null}
-            <Button type="submit" loading={busy}>
-              Update password
+      <SettingsSubNav />
+      <section className="workspace-hero-card">
+        <div className="workspace-hero-left">
+          <Avatar name={user?.name || 'Vault'} src={user?.avatarUrl} size={56} />
+          <div className="workspace-hero-copy">
+            <div className="workspace-hero-badges">
+              <span className="eyebrow">ACCOUNT &amp; SECURITY</span>
+              <Status state={user?.isVerified ? 'ok' : 'warning'}>
+                {user?.isVerified ? 'Email verified' : 'Email unverified'}
+              </Status>
+            </div>
+            <h1>{user?.name || 'Your profile'}</h1>
+            <p>
+              @{user?.tag} · {user?.email}
+            </p>
+          </div>
+        </div>
+        <div className="workspace-hero-actions">
+          <Button
+            variant="secondary"
+            size="small"
+            onClick={() => {
+              setAvatarError('');
+              setAvatarStudioOpen(true);
+            }}
+          >
+            Customize avatar
+          </Button>
+          {user?.avatarUrl ? (
+            <Button variant="quiet" size="small" onClick={() => void handleAvatarRemove()} loading={avatarBusy}>
+              Remove
             </Button>
+          ) : null}
+        </div>
+      </section>
+      {avatarError ? <Notice kind="error">{avatarError}</Notice> : null}
+
+      {!user?.isVerified ? (
+        <section className="profile-verify-card" aria-label="Email verification">
+          <div className="profile-verify-head">
+            <div>
+              <div className="eyebrow">EMAIL VERIFICATION</div>
+              <h2>Verify your email address</h2>
+              <p>
+                Enter the 6-digit code sent to <strong>{user?.email}</strong> to verify your account for co-signing and
+                organisation invites.
+              </p>
+            </div>
+          </div>
+          <form className="profile-verify-form" onSubmit={verifyOtp}>
+            <Field
+              label="6-digit verification code"
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              placeholder="123456"
+              maxLength={6}
+              required
+            />
+            <div className="profile-verify-actions">
+              <Button type="submit" loading={otpVerifyBusy} disabled={otp.trim().length !== 6}>
+                Verify email
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => void sendOtp()}
+                loading={otpSendBusy}
+                disabled={resendSecondsLeft > 0}
+              >
+                {resendSecondsLeft > 0
+                  ? `Resend code (${resendSecondsLeft}s)`
+                  : otpSent
+                    ? 'Resend code'
+                    : 'Send code'}
+              </Button>
+            </div>
           </form>
+          {otpError ? <Notice kind="error">{otpError}</Notice> : null}
+          {otpSent ? (
+            <Notice kind={expiresSecondsLeft > 0 ? 'success' : 'warning'}>
+              {expiresSecondsLeft > 0 ? (
+                <>
+                  Code sent. Expires in{' '}
+                  <strong>
+                    {String(Math.floor(expiresSecondsLeft / 60)).padStart(2, '0')}:
+                    {String(expiresSecondsLeft % 60).padStart(2, '0')}
+                  </strong>
+                  .
+                </>
+              ) : (
+                'Your verification code has expired. Request a new code above.'
+              )}
+            </Notice>
+          ) : null}
+        </section>
+      ) : null}
+
+      <div className="profile-sections">
+        <section className="profile-section-row">
+          <div className="profile-section-meta">
+            <div className="eyebrow">IDENTITY</div>
+            <h2>Public profile</h2>
+            <p>How your name and handle appear on signed PDFs, proof records, and team co-signatures.</p>
+          </div>
+          <div className="settings-panel">
+            <form className="form-stack" onSubmit={submit}>
+              <Field
+                label="Display name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+                maxLength={100}
+              />
+              <div className="profile-readonly-grid">
+                <Field label="Vault tag" value={`@${user?.tag || ''}`} disabled />
+                <Field label="Email address" value={user?.email || ''} disabled />
+              </div>
+              {error ? <Notice kind="error">{error}</Notice> : null}
+              {success ? <Notice kind="success">{success}</Notice> : null}
+              <div>
+                <Button type="submit" loading={busy} disabled={!name.trim() || name.trim() === user?.name}>
+                  Save changes
+                </Button>
+              </div>
+            </form>
+          </div>
         </section>
 
-        <section className="settings-panel danger-panel">
-          <div className="eyebrow">ALL DEVICES</div>
-          <h2>Sign out everywhere</h2>
-          <p>End every active Vault session, including this one. You will need to sign in again.</p>
-          <Button variant="danger" onClick={() => setShowConfirm(true)}>
-            <XCircle size={16} /> Sign out all sessions
-          </Button>
-          <p className="settings-footnote">
-            <Link className="text-link" to="/app/settings/sessions">
-              Review and revoke individual sessions <ArrowRight size={14} />
-            </Link>
-          </p>
+        <section className="profile-section-row">
+          <div className="profile-section-meta">
+            <div className="eyebrow">PREFERENCES</div>
+            <h2>Appearance</h2>
+            <p>Choose how Vault looks in this browser. System follows your OS color scheme automatically.</p>
+          </div>
+          <div className="settings-panel">
+            <div className="field">
+              <label>Color theme</label>
+              <ThemeSegmentedControl />
+            </div>
+          </div>
+        </section>
+
+        <section className="profile-section-row" id="security">
+          <div className="profile-section-meta">
+            <div className="eyebrow">PASSWORD &amp; ACCESS</div>
+            <h2>Change password</h2>
+            <p>Use a strong, unique password. Updating your password keeps this browser signed in and logs out all other devices.</p>
+          </div>
+          <div className="settings-panel">
+            <form className="form-stack" onSubmit={changePassword}>
+              <Field
+                label="Current password"
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                required
+              />
+              <div className="profile-readonly-grid">
+                <Field
+                  label="New password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  minLength={8}
+                  maxLength={128}
+                  required
+                />
+                <Field
+                  label="Confirm new password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  required
+                />
+              </div>
+              <small className="field-hint">8–128 characters, with a letter, a number and a special character.</small>
+              {pwError ? <Notice kind="error">{pwError}</Notice> : null}
+              {pwSuccess ? <Notice kind="success">{pwSuccess}</Notice> : null}
+              <div>
+                <Button type="submit" loading={pwBusy}>
+                  Update password
+                </Button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <section className="profile-section-row">
+          <div className="profile-section-meta">
+            <div className="eyebrow">ALL DEVICES</div>
+            <h2>Session control</h2>
+            <p>End every active Vault session across all browsers, or inspect and revoke individual devices.</p>
+          </div>
+          <div className="settings-panel danger-panel">
+            <h3 className="danger-panel-title">Sign out everywhere</h3>
+            <p className="danger-panel-copy">
+              Clears your current session and signs you out on every device. You will need to sign in again.
+            </p>
+            <div className="danger-panel-actions">
+              <Button variant="danger" onClick={() => setShowConfirm(true)}>
+                <XCircle size={16} /> Sign out all sessions
+              </Button>
+              <Link className="text-link" to="/app/settings/sessions">
+                Manage active sessions <ArrowRight size={14} />
+              </Link>
+            </div>
+          </div>
         </section>
       </div>
+
       {showConfirm ? (
         <Modal
           title="End all sessions?"
           onClose={() => setShowConfirm(false)}
           footer={
             <>
-              <Button variant="secondary" onClick={() => setShowConfirm(false)} disabled={busy}>
+              <Button variant="secondary" onClick={() => setShowConfirm(false)} disabled={pwBusy}>
                 Cancel
               </Button>
-              <Button variant="danger" onClick={endAllSessions} loading={busy}>
+              <Button variant="danger" onClick={endAllSessions} loading={pwBusy}>
                 End all sessions
               </Button>
             </>
@@ -2311,6 +2605,16 @@ export function SecurityPage() {
             This signs you out on every device and clears the current browser session.
           </Notice>
         </Modal>
+      ) : null}
+
+      {avatarStudioOpen ? (
+        <AvatarStudioModal
+          userName={user?.name || 'Vault'}
+          busy={avatarBusy}
+          error={avatarError}
+          onClose={() => setAvatarStudioOpen(false)}
+          onSave={handleAvatarChange}
+        />
       ) : null}
     </>
   );
@@ -2385,6 +2689,7 @@ export function SessionsPage() {
 
   return (
     <>
+      <SettingsSubNav />
       <PageHeading
         eyebrow="ACCOUNT SECURITY"
         title="Active sessions"
