@@ -22,8 +22,6 @@ The health endpoint is mounted outside the versioned API at `GET /api/health`. A
 | Organisations | Org creation, invite codes, direct invitations, member roles, activity feed, org logo | [Vault.organisations.md](./Vault.organisations.md) |
 | Co-Sign | Multi-party Ed25519 co-signature requests, inbox, sign, decline, revoke, remind | [Vault.cosign.md](./Vault.cosign.md) |
 
----
-
 ## Complete Route Index
 
 ### Health

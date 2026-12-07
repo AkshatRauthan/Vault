@@ -22,8 +22,6 @@
   <img src="https://img.shields.io/badge/Status-Production_Ready-0EA5E9?style=for-the-badge" alt="Production Ready" />
 </div>
 
----
-
 ## Product Showcase
 
 <p align="center">
@@ -42,8 +40,6 @@
   <img src="./docs/assets/showcase-workspace.png" alt="Vault Workspace and Co-Signing" width="100%" />
 </p>
 
----
-
 ## The Problem
 
 Important documents — contracts, financial spreadsheets, board decks, and compliance reports — are constantly shared, forwarded, and reviewed across organisations. Once a file leaves your workspace:
@@ -53,21 +49,15 @@ Important documents — contracts, financial spreadsheets, board decks, and comp
 - **Traditional signing alters your file:** Many tools wrap or re-save documents, changing the original bytes and breaking downstream workflows.
 - **Privacy vs. verifiability:** Sharing a document for public verification often exposes sensitive original text to anyone inspecting it.
 
----
-
 ## Our Solution
 
 **Vault** gives every document a tamper-evident cryptographic seal **without modifying a single byte of your original file**.
 
 When someone verifies a copy against Vault — or drops a self-contained proof-embedded file into the public checker — Vault confirms **who signed it**, checks **byte-for-byte integrity**, and **visually highlights every added, modified, removed, or moved section** directly on the document, spreadsheet, or slide.
 
-```mermaid
-flowchart LR
-    A["1. Upload & Sign\n(PDF, DOCX, XLSX, PPTX)"] --> B["2. Share Link or\nEmbedded-Proof File"]
-    B --> C["3. Verify & Inspect\nVisual Diff Highlights"]
-```
-
----
+<p align="center">
+  <img src="./docs/assets/diagram-workflow.png" alt="Vault 3-Step Workflow" width="100%" />
+</p>
 
 ## Key Features
 
@@ -79,13 +69,12 @@ flowchart LR
 - **Append-Only Version History & Audit Logs:** Track every version of a document, inspect verification activity logs, and manage signing key rotation or revocation cleanly.
 - **Built-in File Safety:** Automatically blocks password-protected files, macro-enabled Office files, and active PDF scripts before signing.
 
----
-
 ## Documentation (`v1.0.0`)
 
 | Guide | Description |
 |---|---|
 | **[System Architecture](./docs/architecture/SYSTEM_ARCHITECTURE.md)** | Cryptographic trust chain, lossless embedded proofs, and 3-stage verification design |
+| **[Core Engines & Pipelines](./docs/core/README.md)** | Deep dive into PDF, DOCX, XLSX & PPTX pipelines, verification phases, and result semantics |
 | **[Backend Guide](./docs/backend/README.md)** | Backend stack, core engines, security middleware, and local/Docker setup |
 | **[Backend Startup Guide](./docs/backend/STARTUP_GUIDE.md)** | Step-by-step local setup: Docker infra, OpenBao TLS/bootstrap, and health check |
 | **[Frontend Guide](./docs/frontend/README.md)** | React/Vite architecture, multi-format visual diff viewers, and workspace UX |

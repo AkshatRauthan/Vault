@@ -351,8 +351,6 @@ Errors: `400` missing file or invalid UUID, `404 Document version not found`, `4
 
 The **Documents** collection folder includes create, add-version, list, versions, download, get proof, verify-original, verify-modified and a negative unsupported-file request. Successful uploads/reads populate `documentId` and `versionId` automatically. Select an actual local file for the `file` field before sending each multipart request. Run **Auth → Reauth** when required before upload/signing.
 
----
-
 ## Multi-Format Support, Embedded Verification & Lifecycle
 
 Vault supports **PDF** (`application/pdf`), **Word** (`.docx`), **Excel** (`.xlsx`), and **PowerPoint** (`.pptx`):

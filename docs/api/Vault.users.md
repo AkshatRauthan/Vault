@@ -89,8 +89,6 @@ Errors: `400` validation, `401 Authentication required`, `403 Invalid CSRF token
 
 The **Users** folder has requests for an existing tag, a free tag, a reserved tag and updating the current profile. Run **Auth → Login** first for `PATCH /users/me`.
 
----
-
 ## Custom Avatar Endpoints
 
 - **`POST /api/v1/users/me/avatar`** (Session + CSRF): Upload a custom PNG, JPEG, or WebP avatar (`multipart/form-data`, field name `file`, max 2 MB).

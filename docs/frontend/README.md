@@ -2,8 +2,6 @@
 
 The Vault frontend is a **React 18 + TypeScript + Vite 8** single-page application providing document signing, multi-format visual diff inspection, organisation workspaces, co-signing workflows, and user security/profile management.
 
----
-
 ## 1. Technology Stack
 
 - **Core**: React `18.3`, TypeScript `5.9`, Vite `8.4`, React Router `6.30`
@@ -12,8 +10,6 @@ The Vault frontend is a **React 18 + TypeScript + Vite 8** single-page applicati
   - `docx-preview` (`DocxEvidenceViewer.tsx`) — Native DOM Word rendering (preserving images, tables, headers/footers) + inline paragraph diff highlights
   - `jszip` + browser `DOMParser` (`XlsxEvidenceViewer.tsx`, `PptxEvidenceViewer.tsx`) — Client-side workbook grid/formula/media rendering and slide canvas/shape/table/media rendering
 - **UI & Avatars**: `lucide-react`, `@dicebear/core` + `@dicebear/collection`, custom CSS design system (`styles/global.css`)
-
----
 
 ## 2. Directory Layout (`frontend/src/`)
 
@@ -46,16 +42,12 @@ frontend/src/
     └── LegalPages.tsx          # Privacy, Terms, Security/Architecture, Contact
 ```
 
----
-
 ## 3. Multi-Format Visual Diff Workspace
 
 In `VerificationPages.tsx` (`VerifyResultsPage`) and `WorkspacePages.tsx` (`VersionDetailPage`):
 - **Automatic Format Routing**: Inspects `result.mediaType` (or file extension) to mount `PdfEvidenceViewer`, `DocxEvidenceViewer`, `XlsxEvidenceViewer`, or `PptxEvidenceViewer`.
 - **Unified & Side-by-Side Comparison**: Authorized owners/org members fetch the signed original via `api.documents.download(...)` (`response.blob()`) and compare it side-by-side against the candidate file with **synced page/sheet/slide navigation, zoom, and scroll**, plus `First / Next / Last change` jump controls.
 - **Zero-Account Privacy**: Public verifiers see highlight locations and change counts without ever receiving decrypted original text.
-
----
 
 ## 4. Local Development & Build
 

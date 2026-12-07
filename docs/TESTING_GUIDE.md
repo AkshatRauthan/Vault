@@ -2,8 +2,6 @@
 
 Vault includes a 4-tier TypeScript testing and telemetry suite in `tests/` built with **Vitest**, **Zod**, **Playwright**, and a custom **Telemetry Reporter**.
 
----
-
 ## 1. Quick Start
 
 ```bash
@@ -13,8 +11,6 @@ pnpm install
 # Optional: start Mailpit (Email OTP sink) & lightweight headless Chromium (~280 MB)
 pnpm test:env:up
 ```
-
----
 
 ## 2. Running Test Tiers
 
@@ -26,8 +22,6 @@ pnpm test:env:up
 | `pnpm test:telemetry` | Tier 4 (`telemetry`) | Yes (`:3300`) | Parallel mixed-format sign/download/verify bursts & `p95` SLO gate |
 | `pnpm test` | Tiers 1 + 2 + 4 | Yes (`:3300`) | Full backend + engine + concurrency suite with telemetry scorecard |
 | `pnpm test:e2e:docker` | Tier 3 (`e2e`) | Yes (`:3300` + `:5173`) | Playwright Chromium UI E2E via containerized Chrome (`:9222`) |
-
----
 
 ## 3. Telemetry & CI Reports
 

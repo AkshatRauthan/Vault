@@ -2,8 +2,6 @@
 
 This guide covers deploying Vault (`backend` + `frontend`) in a production environment.
 
----
-
 ## 1. Infrastructure Requirements
 
 | Component | Purpose | Notes |
@@ -14,8 +12,6 @@ This guide covers deploying Vault (`backend` + `frontend`) in a production envir
 | **OpenBao** | Ed25519 Transit keys, platform certificates, AES-GCM text-index encryption | Must run over TLS and be unsealed on boot |
 | **Supabase Storage** | Original file & avatar object storage | Private bucket (`SUPABASE_BUCKET=vault`) |
 | **`qpdf`** | PDF structural validation & preflight | Must be installed on the backend host (`PREFLIGHT_QPDF_PATH=qpdf`) |
-
----
 
 ## 2. Environment Configuration (`backend/.env`)
 
@@ -38,8 +34,6 @@ Start from `backend/.env.example` and set production values:
 ### SMTP (Email Verification OTPs)
 - Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and `MAIL_FROM` so `/api/v1/auth/verify-email/send` delivers live OTP emails.
 
----
-
 ## 3. Build & Start
 
 ```bash
@@ -56,8 +50,6 @@ pnpm build
 ```
 
 Serve `frontend/dist/` behind a reverse proxy (Nginx / Caddy / Cloudflare) with HTTPS terminated at the edge, forwarding `/api/*` to the backend (`127.0.0.1:3300`) and preserving `Host`, `X-Forwarded-For`, and `X-Forwarded-Proto` headers.
-
----
 
 ## 4. Health & Readiness Probe
 

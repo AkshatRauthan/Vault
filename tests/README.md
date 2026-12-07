@@ -4,8 +4,6 @@ Production-grade TypeScript testing and observability suite for Vault, built wit
 
 All PDF, DOCX, XLSX, and PPTX fixtures (including adversarial security payloads) are generated **programmatically in memory** on every run — zero stale static binary blobs required.
 
----
-
 ## Architecture (4 Verification Tiers)
 
 | Tier | Module | Project | Location | What It Covers |
@@ -14,8 +12,6 @@ All PDF, DOCX, XLSX, and PPTX fixtures (including adversarial security payloads)
 | 2 | **Live API** | `api` | `tests/api/*.spec.ts` | Zod-validated HTTP contracts against live MongoDB, Redis, OpenBao & Storage: `/api/health`, Auth/CSRF/TOTP 2FA/Email OTP/Sessions/Profile, Keys lifecycle, PDF/DOCX/XLSX/PPTX 3-stage pipelines, Versioning/Audit/Erasure, Organisations & Co-signing |
 | 3 | **Browser E2E** | `e2e` | `tests/e2e/*.spec.ts` | Playwright Chromium E2E across the live React UI (`PdfEvidenceViewer`, `DocxEvidenceViewer`, `XlsxEvidenceViewer`, `PptxEvidenceViewer`) with zero-pageerror assertions |
 | 4 | **Telemetry & SLO** | `telemetry` | `tests/telemetry/*.spec.ts` | Parallel mixed-format sign/download/verify bursts, `/api/health` dependency snapshots, `p50`/`p95`/`p99` latency SLIs |
-
----
 
 ## Quick Start
 
@@ -60,8 +56,6 @@ pnpm test:env:delete   # remove containers
 pnpm test:env:reset    # remove containers and wipe tests/.docker/
 ```
 
----
-
 ## Suite Catalog
 
 - **`tests/engine/merkle-and-signing.spec.ts`** — RFC 8785 determinism, 64 KiB `ChunkFingerprinter` bit-flip localization, `0-segment`/`1-leaf`/odd-leaf Merkle trees, Unicode NFC normalization, Ed25519 signature & tamper rejection.
@@ -76,8 +70,6 @@ pnpm test:env:reset    # remove containers and wipe tests/.docker/
 - **`tests/api/07-orgs-and-cosign.spec.ts`** — Org creation, invite codes, non-member `403` isolation, org-scoped DOCX/XLSX/PPTX uploads, co-sign `request -> inbox -> sign`, `decline`, `revoke`, member role promotion (`admin`) & removal.
 - **`tests/telemetry/concurrency-slo.spec.ts`** — Parallel mixed-format sign/download/verify burst, `/api/health` pre/post snapshots, `0` 5xx & `p95` SLO assertions.
 
----
-
 ## Configuration
 
 | Variable | Default | Description |
@@ -88,8 +80,6 @@ pnpm test:env:reset    # remove containers and wipe tests/.docker/
 | `MAILPIT_URL` | `http://127.0.0.1:8025` | Mailpit HTTP API for Email OTP tests |
 | `PLAYWRIGHT_CDP_URL` | *(unset)* | Set to `http://127.0.0.1:9222` for Docker Chromium |
 | `VAULT_LOAD_CONCURRENCY` | `4` | Parallel worker count in Tier 4 burst test |
-
----
 
 ## Telemetry & CI Reports
 

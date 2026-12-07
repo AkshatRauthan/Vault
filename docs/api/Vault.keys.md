@@ -175,8 +175,6 @@ The example omits no top-level API field, but the certificate payload fields sho
 
 The **Keys** folder includes **My Keys**, **Rotate Key**, **Revoke Active Key**, and **Get Public Key Version**. Key identifiers and version numbers are captured from key responses/list results. Run **Auth → Reauth** immediately before rotate/revoke if the fresh-auth window has expired. Use the `suspected_compromise` reason only for the corresponding real test case; use `other` for a routine API demonstration.
 
----
-
 ## Key Creation, Rename & Revocation Reason
 
 - **`POST /api/v1/keys`** (Session + CSRF): Create a new named Ed25519 signing key (`{ name }`).

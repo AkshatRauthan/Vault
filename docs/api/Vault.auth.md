@@ -199,8 +199,6 @@ Returns `204 No Content`. If the target is the current session, the response als
 
 The collection automatically sends `X-CSRF-Token` when the environment contains `csrfToken`, saves tokens returned from login/register/reauth/change-password/`GET /me`, saves the current session ref after **List Sessions**, and clears session variables and the cookie jar after logout/revocation. Run requests sequentially; after re-authentication or password change, the new cookie and token replace the old session values automatically.
 
----
-
 ## Additional Auth Endpoints (Email OTP & TOTP 2FA)
 
 - **Login identifier**: `POST /api/v1/auth/login` accepts `{ identifier, password, totpCode? }` (`identifier` can be email or `@tag`).

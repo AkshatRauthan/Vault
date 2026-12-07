@@ -2,15 +2,11 @@
 
 Follow these steps to bring up the Vault backend and all supporting infrastructure locally.
 
----
-
 ## 1. Prerequisites
 
 - **Node.js `v24+`** and **`pnpm`**
 - **Docker & Docker Compose** (runs MongoDB, Redis, and OpenBao)
 - **`qpdf`** installed on your `PATH` (`sudo apt install qpdf` / `brew install qpdf`)
-
----
 
 ## 2. Configure Environment
 
@@ -21,8 +17,6 @@ pnpm install
 ```
 
 Generate random secrets for `CSRF_TOKEN_SECRET` and `SESSION_COOKIE_SECRET` inside `backend/.env`, and configure your `SUPABASE_*` credentials.
-
----
 
 ## 3. Start Infrastructure & Bootstrap OpenBao
 
@@ -45,8 +39,6 @@ If you restart your machine or containers later, unseal OpenBao with:
 ```bash
 pnpm openbao:unseal
 ```
-
----
 
 ## 4. Run the Backend Server
 
